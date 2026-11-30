@@ -1,6 +1,6 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use crate::{LanguageError, Statement, Value};
+use crate::{LanguageError, ScribeArgument, Statement, Value};
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
     let mut output = String::new();
@@ -16,8 +16,19 @@ fn execute(
 ) -> Result<(), LanguageError> {
     for statement in statements {
         match statement {
-            Statement::Scribe(text) => {
-                output.push_str(text);
+            Statement::Scribe { argument, line } => {
+                match argument {
+                    ScribeArgument::Text(text) => output.push_str(text),
+                    ScribeArgument::Reference(name) => {
+                        let value = data.get(name).ok_or_else(|| {
+                            LanguageError::new(
+                                *line,
+                                format!("Referentia dati {name} non declarata est"),
+                            )
+                        })?;
+                        append_value(output, value);
+                    }
+                }
                 output.push('\n');
             }
             Statement::Repeat { count, body } => {
@@ -32,9 +43,7 @@ fn execute(
                 Entry::Occupied(_) => {
                     return Err(LanguageError::new(
                         *line,
-                        format!(
-                            "{name} wurde bereits deklariert; Neuzuweisungen sind noch nicht definiert"
-                        ),
+                        format!("{name} iam declarata est; assignatio nova nondum definita est"),
                     ));
                 }
             },
@@ -42,4 +51,14 @@ fn execute(
     }
 
     Ok(())
+}
+
+fn append_value(output: &mut String, value: &Value) {
+    match value {
+        Value::Numerus(number) => output.push_str(&number.to_string()),
+        Value::Textus(text) => output.push_str(text),
+        Value::Veritas(true) => output.push_str("verum"),
+        Value::Veritas(false) => output.push_str("falsum"),
+        Value::Nihil => output.push_str("nihil"),
+    }
 }

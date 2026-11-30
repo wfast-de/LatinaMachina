@@ -1,0 +1,19 @@
+Age est 40
+Name est "Marcus"
+Active est verum
+NoValue est nihil
+
+Temperature numerus est 36.5
+Greeting textus est "Hello from LatinaMachina"
+Ready veritas est falsum
+
+scribe "Inferred types:"
+scribe Age
+scribe Name
+scribe Active
+scribe NoValue
+
+scribe "Explicit type annotations:"
+scribe Temperature
+scribe Greeting
+scribe Ready

@@ -9,6 +9,9 @@ pub(crate) enum TokenKind {
     Verum,
     Falsum,
     Nihil,
+    Numerus,
+    Textus,
+    Veritas,
     Identifier(String),
     Number(f64),
     String(String),
@@ -43,7 +46,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                     if characters[position] == '\\' {
                         return Err(LanguageError::new(
                             line_number,
-                            "Ungültige Zeichenfolge: Escape-Zeichen sind nicht erlaubt",
+                            "Textus invalidus: signa effugii non permittuntur",
                         ));
                     }
                     value.push(characters[position]);
@@ -53,7 +56,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 if position == characters.len() {
                     return Err(LanguageError::new(
                         line_number,
-                        format!("String ab Zeichen {} ist nicht abgeschlossen", start + 1),
+                        format!("Textus a signo {} non terminatus est", start + 1),
                     ));
                 }
 
@@ -79,6 +82,9 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "verum" => TokenKind::Verum,
                 "falsum" => TokenKind::Falsum,
                 "nihil" => TokenKind::Nihil,
+                "numerus" => TokenKind::Numerus,
+                "textus" => TokenKind::Textus,
+                "veritas" => TokenKind::Veritas,
                 _ => classify_word(word, line_number)?,
             };
 
@@ -100,7 +106,7 @@ fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> 
 
         return Err(LanguageError::new(
             line,
-            format!("Zahl muss endlich sein: {word}"),
+            format!("Numerus finitus esse debet: {word}"),
         ));
     }
 
@@ -111,7 +117,7 @@ fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> 
     Err(LanguageError::new(
         line,
         format!(
-            "Unbekanntes Schlüsselwort oder ungültiger Datenbezeichner: {word}. Datenbezeichner müssen mit einem Großbuchstaben beginnen"
+            "Verbum reservatum ignotum aut nomen dati invalidum: {word}. Nomen dati littera maiuscula incipere debet"
         ),
     ))
 }

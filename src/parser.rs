@@ -30,9 +30,29 @@ impl Value {
     }
 }
 
+impl DataType {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Numerus => "numerus",
+            Self::Textus => "textus",
+            Self::Veritas => "veritas",
+            Self::Nihil => "nihil",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScribeArgument {
+    Text(String),
+    Reference(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
-    Scribe(String),
+    Scribe {
+        argument: ScribeArgument,
+        line: usize,
+    },
     Repeat {
         count: usize,
         body: Vec<Statement>,
@@ -65,7 +85,7 @@ impl Parser {
             match &token.kind {
                 TokenKind::Finis => {
                     if !nested {
-                        return Err(LanguageError::new(token.line, "Unerwartetes finis"));
+                        return Err(LanguageError::new(token.line, "finis inopinatus"));
                     }
                     self.position += 1;
                     return Ok(statements);
@@ -76,7 +96,7 @@ impl Parser {
                 _ => {
                     return Err(LanguageError::new(
                         token.line,
-                        "An dieser Stelle wird eine Anweisung erwartet",
+                        "Praeceptum hoc loco exspectatur",
                     ));
                 }
             }
@@ -86,7 +106,7 @@ impl Parser {
             let line = self.tokens.last().map_or(1, |token| token.line);
             return Err(LanguageError::new(
                 line,
-                "Block endet ohne abschließendes finis",
+                "Grex sine verbo 'finis' terminatur",
             ));
         }
 
@@ -99,12 +119,25 @@ impl Parser {
             Some(Token {
                 kind: TokenKind::String(value),
                 ..
-            }) => Ok(Statement::Scribe(value)),
+            }) => Ok(Statement::Scribe {
+                argument: ScribeArgument::Text(value),
+                line,
+            }),
+            Some(Token {
+                kind: TokenKind::Identifier(name),
+                ..
+            }) => Ok(Statement::Scribe {
+                argument: ScribeArgument::Reference(name),
+                line,
+            }),
             Some(token) => Err(LanguageError::new(
                 token.line,
-                "scribe erwartet einen String in doppelten Anführungszeichen",
+                "scribe textum aut referentiam dati exspectat",
             )),
-            None => Err(LanguageError::new(line, "scribe erwartet einen String")),
+            None => Err(LanguageError::new(
+                line,
+                "scribe textum aut referentiam dati exspectat",
+            )),
         }
     }
 
@@ -112,7 +145,7 @@ impl Parser {
         let line = self.advance().line;
         let count_token = self
             .advance_option()
-            .ok_or_else(|| LanguageError::new(line, "repete erwartet eine Anzahl"))?;
+            .ok_or_else(|| LanguageError::new(line, "repete numerum repetitionum exspectat"))?;
         let count = match count_token.kind {
             TokenKind::Number(number)
                 if number >= 0.0 && number.fract() == 0.0 && number <= usize::MAX as f64 =>
@@ -122,13 +155,13 @@ impl Parser {
             TokenKind::Number(_) => {
                 return Err(LanguageError::new(
                     count_token.line,
-                    "repete erwartet eine nichtnegative ganze Zahl",
+                    "repete numerum non negativum sine parte fracta exspectat",
                 ));
             }
             _ => {
                 return Err(LanguageError::new(
                     count_token.line,
-                    "repete erwartet eine Zahl",
+                    "repete numerum exspectat",
                 ));
             }
         };
@@ -140,32 +173,54 @@ impl Parser {
     fn parse_declaration(&mut self) -> Result<Statement, LanguageError> {
         let name_token = self.advance();
         let TokenKind::Identifier(name) = name_token.kind else {
-            unreachable!("parse_declaration wird nur für Bezeichner aufgerufen");
+            unreachable!("parse_declaration tantum nominibus vocatur");
         };
 
-        match self.advance_option() {
+        let explicit_type = match self.advance_option() {
             Some(Token {
                 kind: TokenKind::Est,
                 ..
-            }) => {}
+            }) => None,
+            Some(Token {
+                kind: TokenKind::Numerus,
+                line,
+            }) => Some((DataType::Numerus, line)),
+            Some(Token {
+                kind: TokenKind::Textus,
+                line,
+            }) => Some((DataType::Textus, line)),
+            Some(Token {
+                kind: TokenKind::Veritas,
+                line,
+            }) => Some((DataType::Veritas, line)),
+            Some(Token {
+                kind: TokenKind::Nihil,
+                line,
+            }) => Some((DataType::Nihil, line)),
             Some(token) => {
                 return Err(LanguageError::new(
                     token.line,
-                    format!("Deklaration von {name} erwartet das Schlüsselwort est"),
+                    format!(
+                        "Declaratio {name} verbum 'est' aut adnotationem generis explicitam exspectat"
+                    ),
                 ));
             }
             None => {
                 return Err(LanguageError::new(
                     name_token.line,
-                    format!("Deklaration von {name} erwartet das Schlüsselwort est"),
+                    format!("Declaratio {name} verbum 'est' aut adnotationem generis exspectat"),
                 ));
             }
+        };
+
+        if explicit_type.is_some() {
+            self.expect_est(&name)?;
         }
 
         let value_token = self.advance_option().ok_or_else(|| {
             LanguageError::new(
                 name_token.line,
-                format!("Deklaration von {name} erwartet einen Wert"),
+                format!("Declaratio {name} valorem exspectat"),
             )
         })?;
 
@@ -178,18 +233,54 @@ impl Parser {
             _ => {
                 return Err(LanguageError::new(
                     value_token.line,
-                    format!(
-                        "Deklaration von {name} erwartet eine Zahl, einen Text, verum, falsum oder nihil"
-                    ),
+                    format!("Declaratio {name} numerum, textum, verum, falsum aut nihil exspectat"),
                 ));
             }
         };
+
+        if let Some((expected_type, type_line)) = explicit_type {
+            if expected_type == DataType::Nihil {
+                return Err(LanguageError::new(
+                    type_line,
+                    "nihil ut genus variabilis ordinariae non licet",
+                ));
+            }
+
+            let actual_type = value.data_type();
+            if expected_type != actual_type {
+                return Err(LanguageError::new(
+                    value_token.line,
+                    format!(
+                        "Conflictus generis in {name}: genus '{}' valorem eiusdem generis requirit, sed genus '{}' inventum est",
+                        expected_type.name(),
+                        actual_type.name(),
+                    ),
+                ));
+            }
+        }
 
         Ok(Statement::Declaration {
             name,
             value,
             line: name_token.line,
         })
+    }
+
+    fn expect_est(&mut self, name: &str) -> Result<(), LanguageError> {
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Est,
+                ..
+            }) => Ok(()),
+            Some(token) => Err(LanguageError::new(
+                token.line,
+                format!("Declaratio {name} verbum 'est' statim ante valorem exspectat"),
+            )),
+            None => Err(LanguageError::new(
+                self.tokens.last().map_or(1, |token| token.line),
+                format!("Declaratio {name} verbum 'est' statim ante valorem exspectat"),
+            )),
+        }
     }
 
     fn peek(&self) -> Option<&Token> {

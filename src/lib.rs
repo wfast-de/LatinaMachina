@@ -6,7 +6,7 @@ use std::fmt;
 
 use interpreter::interpret;
 use parser::parse;
-pub use parser::{DataType, Statement, Value};
+pub use parser::{DataType, ScribeArgument, Statement, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageError {
@@ -25,7 +25,7 @@ impl LanguageError {
 
 impl fmt::Display for LanguageError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Zeile {}: {}", self.line, self.message)
+        write!(formatter, "Linea {}: {}", self.line, self.message)
     }
 }
 
@@ -44,6 +44,30 @@ mod tests {
     #[test]
     fn scribe_gibt_text_aus() {
         assert_eq!(run("scribe \"Salve\"").unwrap(), "Salve\n");
+    }
+
+    #[test]
+    fn scribe_gibt_deklarierte_datenreferenzen_aus() {
+        let source = r#"Alter est 40
+Name est "Markus"
+Aktiv est verum
+Inaktiv est falsum
+OhneWert est nihil
+
+scribe Alter
+scribe Name
+scribe Aktiv
+scribe Inaktiv
+scribe OhneWert"#;
+
+        assert_eq!(run(source).unwrap(), "40\nMarkus\nverum\nfalsum\nnihil\n");
+    }
+
+    #[test]
+    fn scribe_meldet_nicht_deklarierte_datenreferenzen() {
+        let error = run("scribe Unbekannt").unwrap_err();
+        assert!(error.message.contains("Unbekannt"));
+        assert!(error.message.contains("non declarata"));
     }
 
     #[test]
@@ -135,9 +159,80 @@ Vacuum est nihil"#;
     }
 
     #[test]
+    fn explizite_typangaben_erzeugen_dieselbe_ast_repraesentation() {
+        let declarations = [
+            ("Aetas est 40", "Aetas numerus est 40"),
+            ("Nomen est \"Marcus\"", "Nomen textus est \"Marcus\""),
+            ("Activus est verum", "Activus veritas est verum"),
+        ];
+
+        for (inferred, explicit) in declarations {
+            let inferred_ast = parse(lex(inferred).unwrap()).unwrap();
+            let explicit_ast = parse(lex(explicit).unwrap()).unwrap();
+            assert_eq!(explicit_ast, inferred_ast);
+        }
+    }
+
+    #[test]
+    fn explizite_typangaben_pruefen_den_zugewiesenen_wert() {
+        let conflicts = [
+            ("Aetas numerus est \"quadraginta\"", "numerus", "textus"),
+            ("Nomen textus est 40", "textus", "numerus"),
+            ("Activus veritas est nihil", "veritas", "nihil"),
+        ];
+
+        for (source, expected, actual) in conflicts {
+            let error = run(source).unwrap_err();
+            assert!(error.message.contains("Conflictus generis"));
+            assert!(error.message.contains(expected));
+            assert!(error.message.contains(actual));
+        }
+    }
+
+    #[test]
+    fn nihil_ist_als_expliziter_variablentyp_nicht_zulaessig() {
+        let error = run("Vacuum nihil est nihil").unwrap_err();
+        assert!(error.message.contains("non licet"));
+    }
+
+    #[test]
+    fn typangabe_veraendert_den_variablennamen_nicht() {
+        let source = r#"Aetas numerus est 40
+Alter numerus est 41
+Age numerus est 42"#;
+        let program = parse(lex(source).unwrap()).unwrap();
+        let names: Vec<&str> = program
+            .iter()
+            .map(|statement| match statement {
+                Statement::Declaration { name, .. } => name.as_str(),
+                _ => unreachable!(),
+            })
+            .collect();
+
+        assert_eq!(names, ["Aetas", "Alter", "Age"]);
+        assert_eq!(run(source).unwrap(), "");
+    }
+
+    #[test]
+    fn explizite_typangabe_erfordert_est() {
+        let missing_est = run("Aetas numerus 40").unwrap_err();
+        assert!(missing_est.message.contains("est"));
+    }
+
+    #[test]
+    fn definita_und_deklinierte_typformen_sind_ungueltig() {
+        for obsolete_word in ["definita", "numero", "textu", "veritate", "nihilo"] {
+            let source = format!("Datum {obsolete_word} est 1");
+            let error = run(&source).unwrap_err();
+            assert!(error.message.contains("Verbum reservatum ignotum"));
+            assert!(error.message.contains(obsolete_word));
+        }
+    }
+
+    #[test]
     fn datenbezeichner_muessen_mit_grossbuchstaben_beginnen() {
         let error = run("aetas est 40").unwrap_err();
-        assert!(error.message.contains("Großbuchstaben"));
+        assert!(error.message.contains("littera maiuscula"));
     }
 
     #[test]
@@ -149,7 +244,7 @@ Vacuum est nihil"#;
     #[test]
     fn erneute_deklaration_ist_keine_neuzuweisung() {
         let error = run("Aetas est 40\nAetas est 41").unwrap_err();
-        assert!(error.message.contains("Neuzuweisungen"));
+        assert!(error.message.contains("assignatio nova"));
     }
 
     #[test]
@@ -168,6 +263,15 @@ Vacuum est nihil"#;
     #[test]
     fn ungueltiger_string_wird_gemeldet() {
         let error = run("scribe \"Salve").unwrap_err();
-        assert!(error.message.contains("String"));
+        assert!(error.message.contains("Textus"));
+    }
+
+    #[test]
+    fn syntaxfehler_werden_auf_latein_gemeldet() {
+        let error = run("Ready veritas falsum").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Linea 1: Declaratio Ready verbum 'est' statim ante valorem exspectat"
+        );
     }
 }
