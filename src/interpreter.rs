@@ -8,8 +8,16 @@ pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> 
     let mut output = String::new();
     let mut data = Environment::new();
     let mut loop_values = Vec::new();
-    execute(program, &mut output, &mut data, &mut loop_values)?;
+    let control = execute(program, &mut output, &mut data, &mut loop_values)?;
+    debug_assert_eq!(control, LoopControl::None);
     Ok(output)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoopControl {
+    None,
+    Continue,
+    Break,
 }
 
 struct Environment {
@@ -56,7 +64,7 @@ fn execute(
     output: &mut String,
     data: &mut Environment,
     loop_values: &mut Vec<Value>,
-) -> Result<(), LanguageError> {
+) -> Result<LoopControl, LanguageError> {
     for statement in statements {
         match statement {
             Statement::Scribe { argument, line } => {
@@ -83,7 +91,11 @@ fn execute(
                     data.push_scope();
                     let result = execute(body, output, data, loop_values);
                     data.pop_scope();
-                    result?;
+                    match result? {
+                        LoopControl::None => {}
+                        LoopControl::Continue => continue,
+                        LoopControl::Break => break,
+                    }
                 }
             }
             Statement::RangeRepeat {
@@ -108,7 +120,9 @@ fn execute(
                     let result = execute(body, output, data, loop_values);
                     loop_values.pop();
                     data.pop_scope();
-                    result?;
+                    if result? == LoopControl::Break {
+                        break;
+                    }
 
                     let next = current + 1.0;
                     if next <= current {
@@ -139,9 +153,15 @@ fn execute(
                     let result = execute(body, output, data, loop_values);
                     loop_values.pop();
                     data.pop_scope();
-                    result?;
+                    match result? {
+                        LoopControl::None => {}
+                        LoopControl::Continue => continue,
+                        LoopControl::Break => break,
+                    }
                 }
             }
+            Statement::Praeteri => return Ok(LoopControl::Continue),
+            Statement::Exi => return Ok(LoopControl::Break),
             Statement::Declaration {
                 name,
                 initializer,
@@ -174,20 +194,26 @@ fn execute(
                 let mut branch_executed = false;
                 for branch in branches {
                     if evaluate_condition(&branch.condition, data, loop_values, branch.line)? {
-                        execute(&branch.body, output, data, loop_values)?;
+                        let control = execute(&branch.body, output, data, loop_values)?;
+                        if control != LoopControl::None {
+                            return Ok(control);
+                        }
                         branch_executed = true;
                         break;
                     }
                 }
 
                 if !branch_executed && let Some(body) = otherwise {
-                    execute(body, output, data, loop_values)?;
+                    let control = execute(body, output, data, loop_values)?;
+                    if control != LoopControl::None {
+                        return Ok(control);
+                    }
                 }
             }
         }
     }
 
-    Ok(())
+    Ok(LoopControl::None)
 }
 
 fn evaluate_condition(

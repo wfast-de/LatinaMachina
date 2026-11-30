@@ -333,6 +333,89 @@ finis"#;
     }
 
     #[test]
+    fn praeteri_et_exi_in_intervallo_operantur() {
+        let source = r#"repete ab 0 usque ad 10
+    si Pars aequalis 5
+        praeteri
+    finis
+
+    si Pars aequalis 8
+        exi
+    finis
+
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n6\n7\n");
+    }
+
+    #[test]
+    fn praeteri_et_exi_in_repete_simplici_operantur() {
+        let continue_source = r#"repete 3
+    scribe "ante"
+    praeteri
+    scribe "post"
+finis"#;
+        assert_eq!(run(continue_source).unwrap(), "ante\nante\nante\n");
+
+        let break_source = r#"repete 3
+    scribe "semel"
+    exi
+    scribe "numquam"
+finis"#;
+        assert_eq!(run(break_source).unwrap(), "semel\n");
+    }
+
+    #[test]
+    fn praeteri_et_exi_in_collectione_operantur() {
+        let source = r#"Numeri sunt 1 2 3 4
+
+repete per Numeri
+    si Pars aequalis 2
+        praeteri
+    finis
+    si Pars aequalis 4
+        exi
+    finis
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\n3\n");
+    }
+
+    #[test]
+    fn exi_tantum_ansam_innermost_relinquit() {
+        let source = r#"repete ab 1 usque ad 2
+    repete ab 1 usque ad 3
+        si Pars-II aequalis 2
+            exi
+        finis
+        scribe Pars-II
+    finis
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\n1\n1\n2\n");
+    }
+
+    #[test]
+    fn praeteri_et_exi_extra_ansam_reiciuntur() {
+        let continue_error = run("praeteri").unwrap_err();
+        assert!(continue_error.message.contains("praeteri"));
+        assert!(continue_error.message.contains("extra ansam"));
+
+        let break_error = run("exi").unwrap_err();
+        assert!(break_error.message.contains("exi"));
+        assert!(break_error.message.contains("extra ansam"));
+    }
+
+    #[test]
+    fn praeteri_et_exi_parametros_non_accipiunt() {
+        let error = run(r#"repete 1
+    praeteri 1
+finis"#)
+        .unwrap_err();
+        assert!(error.message.contains("Praeceptum"));
+    }
+
+    #[test]
     fn termini_intervalli_debent_esse_numeri() {
         let invalid_start = run(r#"Initium est "zero"
 repete ab Initium usque ad 2

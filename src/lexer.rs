@@ -3,6 +3,8 @@ use crate::LanguageError;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TokenKind {
     Repete,
+    Praeteri,
+    Exi,
     Per,
     Ab,
     Usque,
@@ -91,6 +93,8 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
 
             let kind = match word.as_str() {
                 "repete" => TokenKind::Repete,
+                "praeteri" => TokenKind::Praeteri,
+                "exi" => TokenKind::Exi,
                 "per" => TokenKind::Per,
                 "ab" => TokenKind::Ab,
                 "usque" => TokenKind::Usque,

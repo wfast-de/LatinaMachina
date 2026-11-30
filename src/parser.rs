@@ -103,6 +103,8 @@ pub enum Statement {
         body: Vec<Statement>,
         line: usize,
     },
+    Praeteri,
+    Exi,
     Declaration {
         name: String,
         initializer: Expression,
@@ -119,6 +121,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError>
     let mut parser = Parser {
         tokens,
         position: 0,
+        loop_depth: 0,
     };
     parser.parse_block(BlockMode::Program)
 }
@@ -133,6 +136,7 @@ enum BlockMode {
 struct Parser {
     tokens: Vec<Token>,
     position: usize,
+    loop_depth: usize,
 }
 
 impl Parser {
@@ -167,6 +171,8 @@ impl Parser {
                 }
                 TokenKind::Scribe => statements.push(self.parse_scribe()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
+                TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
+                TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
                 TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
                 TokenKind::Pars(_) => {
@@ -262,16 +268,14 @@ impl Parser {
             }
         };
 
-        let body = self.parse_block(BlockMode::Finis)?;
-        self.consume_finis()?;
+        let body = self.parse_loop_body()?;
         Ok(Statement::Repeat { count, body })
     }
 
     fn parse_collection_repeat(&mut self, line: usize) -> Result<Statement, LanguageError> {
         self.advance();
         let collection = self.parse_expression_operand(line, "per")?;
-        let body = self.parse_block(BlockMode::Finis)?;
-        self.consume_finis()?;
+        let body = self.parse_loop_body()?;
 
         Ok(Statement::CollectionRepeat {
             collection,
@@ -286,8 +290,7 @@ impl Parser {
         self.expect_usque(line)?;
         self.expect_ad(line)?;
         let end = self.parse_expression_operand(line, "ad")?;
-        let body = self.parse_block(BlockMode::Finis)?;
-        self.consume_finis()?;
+        let body = self.parse_loop_body()?;
 
         Ok(Statement::RangeRepeat {
             start,
@@ -295,6 +298,32 @@ impl Parser {
             body,
             line,
         })
+    }
+
+    fn parse_loop_control(&mut self, is_continue: bool) -> Result<Statement, LanguageError> {
+        let token = self.advance();
+        if self.loop_depth == 0 {
+            let keyword = if is_continue { "praeteri" } else { "exi" };
+            return Err(LanguageError::new(
+                token.line,
+                format!("{keyword} extra ansam adhiberi non potest"),
+            ));
+        }
+
+        Ok(if is_continue {
+            Statement::Praeteri
+        } else {
+            Statement::Exi
+        })
+    }
+
+    fn parse_loop_body(&mut self) -> Result<Vec<Statement>, LanguageError> {
+        self.loop_depth += 1;
+        let body = self.parse_block(BlockMode::Finis);
+        self.loop_depth -= 1;
+        let body = body?;
+        self.consume_finis()?;
+        Ok(body)
     }
 
     fn parse_conditional(&mut self) -> Result<Statement, LanguageError> {

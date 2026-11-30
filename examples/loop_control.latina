@@ -1,0 +1,41 @@
+Numbers sunt 1 2 3 4 5 6
+
+scribe "=== Range with praeteri and exi ==="
+repete ab 0 usque ad 10
+    si Pars aequalis 5
+        praeteri
+    finis
+
+    si Pars aequalis 8
+        exi
+    finis
+
+    scribe Pars
+finis
+
+scribe "=== Collection with praeteri and exi ==="
+repete per Numbers
+    si Pars aequalis 2
+        praeteri
+    finis
+
+    si Pars aequalis 5
+        exi
+    finis
+
+    scribe Pars
+finis
+
+scribe "=== exi affects only the innermost loop ==="
+repete ab 1 usque ad 2
+    repete ab 1 usque ad 3
+        si Pars-II aequalis 2
+            exi
+        finis
+
+        scribe Pars-I
+        scribe Pars-II
+    finis
+
+    scribe "Outer loop continues"
+finis
