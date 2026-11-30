@@ -6,7 +6,9 @@ use std::fmt;
 
 use interpreter::interpret;
 use parser::parse;
-pub use parser::{DataType, ScribeArgument, Statement, Value};
+pub use parser::{
+    ComparisonOperator, ConditionalBranch, DataType, Expression, ScribeArgument, Statement, Value,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageError {
@@ -74,6 +76,198 @@ scribe OhneWert"#;
     fn repete_wiederholt_einen_block() {
         let source = "repete 3\n    scribe \"Salve\"\nfinis";
         assert_eq!(run(source).unwrap(), "Salve\nSalve\nSalve\n");
+    }
+
+    #[test]
+    fn si_fuehrt_einen_zutreffenden_zweig_aus() {
+        let source = r#"Aetas est 20
+
+si Aetas > 18
+    scribe "Adultus"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "Adultus\n");
+    }
+
+    #[test]
+    fn sin_und_alioquin_werden_von_oben_nach_unten_geprueft() {
+        let program = |age| {
+            format!(
+                r#"Aetas est {age}
+
+si Aetas >= 18
+    scribe "Adultus"
+sin Aetas >= 16
+    scribe "Adulescens"
+sin Aetas >= 13
+    scribe "Iuvenis"
+alioquin
+    scribe "Infans"
+finis"#
+            )
+        };
+
+        assert_eq!(run(&program(20)).unwrap(), "Adultus\n");
+        assert_eq!(run(&program(16)).unwrap(), "Adulescens\n");
+        assert_eq!(run(&program(14)).unwrap(), "Iuvenis\n");
+        assert_eq!(run(&program(10)).unwrap(), "Infans\n");
+    }
+
+    #[test]
+    fn conditiones_possunt_esse_nested() {
+        let source = r#"Aetas est 25
+Activus est verum
+
+si Aetas >= 18
+    si Activus
+        scribe "Activus"
+    alioquin
+        scribe "Inactivus"
+    finis
+alioquin
+    scribe "Minor"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "Activus\n");
+    }
+
+    #[test]
+    fn conditio_debet_esse_veritas() {
+        let source = r#"Aetas est 20
+si Aetas
+    scribe "Numquam"
+finis"#;
+        let error = run(source).unwrap_err();
+        assert!(error.message.contains("veritas"));
+        assert!(error.message.contains("numerus"));
+    }
+
+    #[test]
+    fn comparationes_requirunt_numeros() {
+        let source = r#"Nomen est "Marcus"
+si Nomen > 1
+    scribe "Numquam"
+finis"#;
+        let error = run(source).unwrap_err();
+        assert!(error.message.contains("Comparatio"));
+        assert!(error.message.contains("textus"));
+    }
+
+    #[test]
+    fn omnes_operatores_comparationis_operantur() {
+        let cases = [
+            ("2 > 1", true),
+            ("1 > 2", false),
+            ("2 >= 2", true),
+            ("1 >= 2", false),
+            ("1 < 2", true),
+            ("2 < 1", false),
+            ("2 <= 2", true),
+            ("2 <= 1", false),
+            ("2 != 1", true),
+            ("2 != 2", false),
+            ("2 aequalis 2", true),
+            ("2 aequalis 1", false),
+        ];
+
+        for (comparison, expected) in cases {
+            let source = format!(
+                r#"si {comparison}
+    scribe "verum"
+alioquin
+    scribe "falsum"
+finis"#
+            );
+            let expected_output = if expected { "verum\n" } else { "falsum\n" };
+            assert_eq!(run(&source).unwrap(), expected_output, "{comparison}");
+        }
+    }
+
+    #[test]
+    fn aequalis_et_inaequalitas_omnes_valores_eiusdem_generis_comparant() {
+        let source = r#"Nomen est "Marcus"
+Activus est verum
+Vacuum est nihil
+
+si Nomen aequalis "Marcus"
+    scribe "textus"
+finis
+si Activus aequalis verum
+    scribe "veritas"
+finis
+si Vacuum aequalis nihil
+    scribe "nihil"
+finis
+si Nomen != "Julia"
+    scribe "inaequalis"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "textus\nveritas\nnihil\ninaequalis\n");
+    }
+
+    #[test]
+    fn aequalis_genera_diversa_reicit() {
+        let error = run(r#"si 1 aequalis "1"
+    scribe "Numquam"
+finis"#)
+        .unwrap_err();
+        assert!(error.message.contains("genera eadem"));
+        assert!(error.message.contains("numerus"));
+        assert!(error.message.contains("textus"));
+    }
+
+    #[test]
+    fn duplex_signum_aequalitatis_non_permittitur() {
+        let error = run(r#"si 1 == 1
+    scribe "Numquam"
+finis"#)
+        .unwrap_err();
+        assert!(error.message.contains("=="));
+        assert!(error.message.contains("Verbum reservatum ignotum"));
+    }
+
+    #[test]
+    fn syntax_conditionalis_invalida_reicitur() {
+        let sin_extra = run("sin verum\n    scribe \"X\"\nfinis").unwrap_err();
+        assert!(sin_extra.message.contains("sin"));
+
+        let alioquin_extra = run("alioquin\n    scribe \"X\"\nfinis").unwrap_err();
+        assert!(alioquin_extra.message.contains("alioquin"));
+
+        let repeated_alioquin = run(r#"si falsum
+    scribe "A"
+alioquin
+    scribe "B"
+alioquin
+    scribe "C"
+finis"#)
+        .unwrap_err();
+        assert!(repeated_alioquin.message.contains("alioquin"));
+
+        let sin_after_alioquin = run(r#"si falsum
+    scribe "A"
+alioquin
+    scribe "B"
+sin verum
+    scribe "C"
+finis"#)
+        .unwrap_err();
+        assert!(sin_after_alioquin.message.contains("sin"));
+
+        let missing_finis = run("si verum\n    scribe \"X\"").unwrap_err();
+        assert!(missing_finis.message.contains("finis"));
+    }
+
+    #[test]
+    fn alias_ist_keine_alternative_zu_alioquin() {
+        let error = run(r#"si falsum
+    scribe "A"
+alias
+    scribe "B"
+finis"#)
+        .unwrap_err();
+        assert!(error.message.contains("alias"));
+        assert!(error.message.contains("Verbum reservatum ignotum"));
     }
 
     #[test]

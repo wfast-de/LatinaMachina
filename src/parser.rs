@@ -11,6 +11,17 @@ pub enum DataType {
     Nihil,
 }
 
+impl DataType {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Numerus => "numerus",
+            Self::Textus => "textus",
+            Self::Veritas => "veritas",
+            Self::Nihil => "nihil",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Numerus(f64),
@@ -30,15 +41,32 @@ impl Value {
     }
 }
 
-impl DataType {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Numerus => "numerus",
-            Self::Textus => "textus",
-            Self::Veritas => "veritas",
-            Self::Nihil => "nihil",
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComparisonOperator {
+    GreaterThan,
+    GreaterThanOrEqual,
+    LessThan,
+    LessThanOrEqual,
+    NotEqual,
+    Equal,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expression {
+    Literal(Value),
+    Reference(String),
+    Comparison {
+        left: Box<Expression>,
+        operator: ComparisonOperator,
+        right: Box<Expression>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionalBranch {
+    pub condition: Expression,
+    pub body: Vec<Statement>,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +90,10 @@ pub enum Statement {
         value: Value,
         line: usize,
     },
+    Conditional {
+        branches: Vec<ConditionalBranch>,
+        otherwise: Option<Vec<Statement>>,
+    },
 }
 
 pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError> {
@@ -69,7 +101,14 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError>
         tokens,
         position: 0,
     };
-    parser.parse_block(false)
+    parser.parse_block(BlockMode::Program)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlockMode {
+    Program,
+    Finis,
+    ConditionalBranch,
 }
 
 struct Parser {
@@ -78,20 +117,38 @@ struct Parser {
 }
 
 impl Parser {
-    fn parse_block(&mut self, nested: bool) -> Result<Vec<Statement>, LanguageError> {
+    fn parse_block(&mut self, mode: BlockMode) -> Result<Vec<Statement>, LanguageError> {
         let mut statements = Vec::new();
 
         while let Some(token) = self.peek() {
             match &token.kind {
                 TokenKind::Finis => {
-                    if !nested {
+                    if mode == BlockMode::Program {
                         return Err(LanguageError::new(token.line, "finis inopinatus"));
                     }
-                    self.position += 1;
                     return Ok(statements);
+                }
+                TokenKind::Sin => {
+                    if mode == BlockMode::ConditionalBranch {
+                        return Ok(statements);
+                    }
+                    return Err(LanguageError::new(
+                        token.line,
+                        "sin extra condicionem aut post alioquin non licet",
+                    ));
+                }
+                TokenKind::Alioquin => {
+                    if mode == BlockMode::ConditionalBranch {
+                        return Ok(statements);
+                    }
+                    return Err(LanguageError::new(
+                        token.line,
+                        "alioquin extra condicionem aut plus quam semel non licet",
+                    ));
                 }
                 TokenKind::Scribe => statements.push(self.parse_scribe()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
+                TokenKind::Si => statements.push(self.parse_conditional()?),
                 TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
                 _ => {
                     return Err(LanguageError::new(
@@ -102,7 +159,7 @@ impl Parser {
             }
         }
 
-        if nested {
+        if mode != BlockMode::Program {
             let line = self.tokens.last().map_or(1, |token| token.line);
             return Err(LanguageError::new(
                 line,
@@ -166,8 +223,116 @@ impl Parser {
             }
         };
 
-        let body = self.parse_block(true)?;
+        let body = self.parse_block(BlockMode::Finis)?;
+        self.consume_finis()?;
         Ok(Statement::Repeat { count, body })
+    }
+
+    fn parse_conditional(&mut self) -> Result<Statement, LanguageError> {
+        let si = self.advance();
+        let mut branches = Vec::new();
+        let condition = self.parse_condition(si.line, "si")?;
+        let body = self.parse_block(BlockMode::ConditionalBranch)?;
+        branches.push(ConditionalBranch {
+            condition,
+            body,
+            line: si.line,
+        });
+
+        loop {
+            let Some(token) = self.peek().cloned() else {
+                return Err(LanguageError::new(
+                    si.line,
+                    "Conditio sine verbo 'finis' terminatur",
+                ));
+            };
+
+            match token.kind {
+                TokenKind::Sin => {
+                    self.advance();
+                    let condition = self.parse_condition(token.line, "sin")?;
+                    let body = self.parse_block(BlockMode::ConditionalBranch)?;
+                    branches.push(ConditionalBranch {
+                        condition,
+                        body,
+                        line: token.line,
+                    });
+                }
+                TokenKind::Alioquin => {
+                    self.advance();
+                    let otherwise = self.parse_block(BlockMode::Finis)?;
+                    self.consume_finis()?;
+                    return Ok(Statement::Conditional {
+                        branches,
+                        otherwise: Some(otherwise),
+                    });
+                }
+                TokenKind::Finis => {
+                    self.advance();
+                    return Ok(Statement::Conditional {
+                        branches,
+                        otherwise: None,
+                    });
+                }
+                _ => unreachable!("ramus conditionalis terminatore noto terminatur"),
+            }
+        }
+    }
+
+    fn parse_condition(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let left = self.parse_expression_operand(keyword_line, keyword)?;
+
+        let operator = match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::GreaterThan) => Some(ComparisonOperator::GreaterThan),
+            Some(TokenKind::GreaterThanOrEqual) => Some(ComparisonOperator::GreaterThanOrEqual),
+            Some(TokenKind::LessThan) => Some(ComparisonOperator::LessThan),
+            Some(TokenKind::LessThanOrEqual) => Some(ComparisonOperator::LessThanOrEqual),
+            Some(TokenKind::NotEqual) => Some(ComparisonOperator::NotEqual),
+            Some(TokenKind::Aequalis) => Some(ComparisonOperator::Equal),
+            _ => None,
+        };
+
+        let Some(operator) = operator else {
+            return Ok(left);
+        };
+
+        self.advance();
+        let right = self.parse_expression_operand(keyword_line, keyword)?;
+        Ok(Expression::Comparison {
+            left: Box::new(left),
+            operator,
+            right: Box::new(right),
+        })
+    }
+
+    fn parse_expression_operand(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let token = self.advance_option().ok_or_else(|| {
+            LanguageError::new(
+                keyword_line,
+                format!("Conditio post '{keyword}' exspectatur"),
+            )
+        })?;
+
+        match token.kind {
+            TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
+            TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
+            TokenKind::String(text) => Ok(Expression::Literal(Value::Textus(text))),
+            TokenKind::Verum => Ok(Expression::Literal(Value::Veritas(true))),
+            TokenKind::Falsum => Ok(Expression::Literal(Value::Veritas(false))),
+            TokenKind::Nihil => Ok(Expression::Literal(Value::Nihil)),
+            _ => Err(LanguageError::new(
+                token.line,
+                format!("Conditio post '{keyword}' invalida est"),
+            )),
+        }
     }
 
     fn parse_declaration(&mut self) -> Result<Statement, LanguageError> {
@@ -279,6 +444,20 @@ impl Parser {
             None => Err(LanguageError::new(
                 self.tokens.last().map_or(1, |token| token.line),
                 format!("Declaratio {name} verbum 'est' statim ante valorem exspectat"),
+            )),
+        }
+    }
+
+    fn consume_finis(&mut self) -> Result<(), LanguageError> {
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Finis,
+                ..
+            }) => Ok(()),
+            Some(token) => Err(LanguageError::new(token.line, "finis exspectatur")),
+            None => Err(LanguageError::new(
+                self.tokens.last().map_or(1, |token| token.line),
+                "finis exspectatur",
             )),
         }
     }
