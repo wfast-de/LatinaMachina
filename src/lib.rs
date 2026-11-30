@@ -7,7 +7,8 @@ use std::fmt;
 use interpreter::interpret;
 use parser::parse;
 pub use parser::{
-    ComparisonOperator, ConditionalBranch, DataType, Expression, ScribeArgument, Statement, Value,
+    ComparisonOperator, ConditionalBranch, DataType, Expression, LoopReference, LoopTarget,
+    ScribeArgument, Statement, Value,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,37 +300,27 @@ finis"#;
     }
 
     #[test]
-    fn pars_gradus_in_iterationibus_nested_stabiles_manent() {
+    fn pars_et_pars_prior_relative_ad_ansam_innermost_referunt() {
         let source = r#"repete ab 1 usque ad 2
     repete ab 10 usque ad 11
+        scribe Pars prior
         scribe Pars
-        scribe Pars-II
     finis
 finis"#;
         assert_eq!(run(source).unwrap(), "1\n10\n1\n11\n2\n10\n2\n11\n");
     }
 
     #[test]
-    fn pars_et_pars_i_eundem_valorem_significant() {
-        let source = r#"repete ab 7 usque ad 7
-    scribe Pars
-    scribe Pars-I
+    fn pars_prior_semper_unum_gradum_exteriorem_significat() {
+        let source = r#"repete ab 1 usque ad 1
+    repete ab 10 usque ad 10
+        repete ab 100 usque ad 100
+            scribe Pars
+            scribe Pars prior
+        finis
+    finis
 finis"#;
-        assert_eq!(run(source).unwrap(), "7\n7\n");
-    }
-
-    #[test]
-    fn pars_supportat_gradus_nesting_arbitrarios() {
-        let mut source = String::new();
-        for _ in 0..12 {
-            source.push_str("repete ab 0 usque ad 0\n");
-        }
-        source.push_str("scribe Pars-XII\n");
-        for _ in 0..12 {
-            source.push_str("finis\n");
-        }
-
-        assert_eq!(run(&source).unwrap(), "0\n");
+        assert_eq!(run(source).unwrap(), "100\n10\n");
     }
 
     #[test]
@@ -385,14 +376,48 @@ finis"#;
     fn exi_tantum_ansam_innermost_relinquit() {
         let source = r#"repete ab 1 usque ad 2
     repete ab 1 usque ad 3
-        si Pars-II aequalis 2
+        si Pars aequalis 2
             exi
         finis
-        scribe Pars-II
+        scribe Pars
     finis
-    scribe Pars
+    scribe "exterior pergit"
 finis"#;
-        assert_eq!(run(source).unwrap(), "1\n1\n1\n2\n");
+        assert_eq!(
+            run(source).unwrap(),
+            "1\nexterior pergit\n1\nexterior pergit\n"
+        );
+    }
+
+    #[test]
+    fn exi_prior_ansam_superiorem_relinquit() {
+        let source = r#"repete ab 1 usque ad 3
+    scribe Pars
+    repete ab 1 usque ad 3
+        si Pars aequalis 2
+            exi prior
+        finis
+        scribe Pars
+    finis
+    scribe "numquam"
+finis
+scribe "post ansam""#;
+        assert_eq!(run(source).unwrap(), "1\n1\npost ansam\n");
+    }
+
+    #[test]
+    fn praeteri_prior_iterationem_superiorem_proximam_incipit() {
+        let source = r#"repete ab 1 usque ad 3
+    scribe Pars
+    repete ab 1 usque ad 3
+        si Pars aequalis 2
+            praeteri prior
+        finis
+        scribe Pars
+    finis
+    scribe "numquam"
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\n1\n2\n1\n3\n1\n");
     }
 
     #[test]
@@ -404,6 +429,17 @@ finis"#;
         let break_error = run("exi").unwrap_err();
         assert!(break_error.message.contains("exi"));
         assert!(break_error.message.contains("extra ansam"));
+
+        let prior_continue = run("repete 1\n    praeteri prior\nfinis").unwrap_err();
+        assert!(prior_continue.message.contains("praeteri prior"));
+        assert!(prior_continue.message.contains("ansam superiorem"));
+
+        let prior_break = run("repete 1\n    exi prior\nfinis").unwrap_err();
+        assert!(prior_break.message.contains("exi prior"));
+        assert!(prior_break.message.contains("ansam superiorem"));
+
+        let standalone_prior = run("prior").unwrap_err();
+        assert!(standalone_prior.message.contains("prior"));
     }
 
     #[test]
@@ -446,36 +482,36 @@ finis"#)
         assert!(assignment.message.contains("legi tantum"));
 
         let inactive_level = run(r#"repete ab 0 usque ad 0
-    scribe Pars-II
+    scribe Pars prior
 finis"#)
         .unwrap_err();
-        assert!(inactive_level.message.contains("gradus 2"));
+        assert!(inactive_level.message.contains("ansam superiorem"));
     }
 
     #[test]
     fn pars_interior_post_exitum_iterationis_non_adest() {
         let error = run(r#"repete ab 0 usque ad 0
     repete ab 0 usque ad 0
-        scribe Pars-II
+        scribe Pars prior
     finis
-    scribe Pars-II
+    scribe Pars prior
 finis"#)
         .unwrap_err();
-        assert!(error.message.contains("gradus 2"));
-        assert!(error.message.contains("extra iterationem"));
+        assert!(error.message.contains("ansam superiorem"));
     }
 
     #[test]
     fn omnia_nomina_pars_reservata_sunt() {
-        for name in ["Pars", "Pars-I", "Pars-II", "Pars-X"] {
-            let source = format!("{name} est 1");
-            let error = run(&source).unwrap_err();
-            assert!(error.message.contains("Pars"));
-            assert!(error.message.contains("legi tantum"));
-        }
+        let pars = run("Pars est 1").unwrap_err();
+        assert!(pars.message.contains("Pars"));
+        assert!(pars.message.contains("legi tantum"));
 
-        let invalid_roman = run("Pars-IIII est 4").unwrap_err();
-        assert!(invalid_roman.message.contains("reservatum invalidum"));
+        for old_name in ["Pars-I", "Pars-II", "Pars-III", "Pars-IV"] {
+            let source = format!("{old_name} est 1");
+            let error = run(&source).unwrap_err();
+            assert!(error.message.contains("Vetus nomen ansae"));
+            assert!(error.message.contains(old_name));
+        }
     }
 
     #[test]
@@ -539,14 +575,14 @@ finis"#;
     }
 
     #[test]
-    fn pars_gradus_in_collectionibus_nested_stabiles_manent() {
+    fn pars_prior_in_collectionibus_ad_ansam_superiorem_refert() {
         let source = r#"Numeri sunt 1 2
 Nomina sunt "A" "B"
 
 repete per Numeri
     repete per Nomina
+        scribe Pars prior
         scribe Pars
-        scribe Pars-II
     finis
 finis"#;
         assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");

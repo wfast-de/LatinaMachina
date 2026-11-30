@@ -9,7 +9,8 @@ pub(crate) enum TokenKind {
     Ab,
     Usque,
     Ad,
-    Pars(usize),
+    Pars,
+    Prior,
     Finis,
     Scribe,
     Si,
@@ -99,7 +100,8 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "ab" => TokenKind::Ab,
                 "usque" => TokenKind::Usque,
                 "ad" => TokenKind::Ad,
-                "Pars" => TokenKind::Pars(1),
+                "Pars" => TokenKind::Pars,
+                "prior" => TokenKind::Prior,
                 "finis" => TokenKind::Finis,
                 "scribe" => TokenKind::Scribe,
                 "si" => TokenKind::Si,
@@ -144,13 +146,11 @@ fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> 
         ));
     }
 
-    if let Some(roman) = word.strip_prefix("Pars-") {
-        return parse_roman(roman).map(TokenKind::Pars).ok_or_else(|| {
-            LanguageError::new(
-                line,
-                format!("Nomen ansae reservatum invalidum est: {word}"),
-            )
-        });
+    if word.starts_with("Pars-") {
+        return Err(LanguageError::new(
+            line,
+            format!("Vetus nomen ansae non iam permittitur: {word}"),
+        ));
     }
 
     if word.chars().next().is_some_and(char::is_uppercase) {
@@ -163,65 +163,4 @@ fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> 
             "Verbum reservatum ignotum aut nomen dati invalidum: {word}. Nomen dati littera maiuscula incipere debet"
         ),
     ))
-}
-
-fn parse_roman(roman: &str) -> Option<usize> {
-    if roman.is_empty() {
-        return None;
-    }
-
-    const NUMERALS: [(&str, usize); 13] = [
-        ("M", 1000),
-        ("CM", 900),
-        ("D", 500),
-        ("CD", 400),
-        ("C", 100),
-        ("XC", 90),
-        ("L", 50),
-        ("XL", 40),
-        ("X", 10),
-        ("IX", 9),
-        ("V", 5),
-        ("IV", 4),
-        ("I", 1),
-    ];
-
-    let mut remaining = roman;
-    let mut value = 0usize;
-    while !remaining.is_empty() {
-        let (symbol, amount) = NUMERALS
-            .iter()
-            .find(|(symbol, _)| remaining.starts_with(symbol))?;
-        value = value.checked_add(*amount)?;
-        remaining = &remaining[symbol.len()..];
-    }
-
-    (format_roman(value) == roman).then_some(value)
-}
-
-fn format_roman(mut value: usize) -> String {
-    const NUMERALS: [(&str, usize); 13] = [
-        ("M", 1000),
-        ("CM", 900),
-        ("D", 500),
-        ("CD", 400),
-        ("C", 100),
-        ("XC", 90),
-        ("L", 50),
-        ("XL", 40),
-        ("X", 10),
-        ("IX", 9),
-        ("V", 5),
-        ("IV", 4),
-        ("I", 1),
-    ];
-
-    let mut roman = String::new();
-    for (symbol, amount) in NUMERALS {
-        while value >= amount {
-            roman.push_str(symbol);
-            value -= amount;
-        }
-    }
-    roman
 }

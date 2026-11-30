@@ -20,8 +20,8 @@ finis
 scribe "=== Nested collections ==="
 repete per Numbers
     repete per Names
+        scribe Pars prior
         scribe Pars
-        scribe Pars-II
     finis
 finis
 

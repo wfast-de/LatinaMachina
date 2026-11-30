@@ -1,7 +1,8 @@
 use std::collections::{HashMap, hash_map::Entry};
 
 use crate::{
-    ComparisonOperator, DataType, Expression, LanguageError, ScribeArgument, Statement, Value,
+    ComparisonOperator, DataType, Expression, LanguageError, LoopReference, LoopTarget,
+    ScribeArgument, Statement, Value,
 };
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
@@ -16,8 +17,8 @@ pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LoopControl {
     None,
-    Continue,
-    Break,
+    Continue(usize),
+    Break(usize),
 }
 
 struct Environment {
@@ -78,7 +79,9 @@ fn execute(
                             .cloned()
                             .ok_or_else(|| undeclared_reference(*line, name))?,
                     ),
-                    ScribeArgument::Pars(level) => Some(loop_value(loop_values, *level, *line)?),
+                    ScribeArgument::Pars(reference) => {
+                        Some(loop_value(loop_values, *reference, *line)?)
+                    }
                 };
 
                 if let Some(value) = value {
@@ -93,8 +96,14 @@ fn execute(
                     data.pop_scope();
                     match result? {
                         LoopControl::None => {}
-                        LoopControl::Continue => continue,
-                        LoopControl::Break => break,
+                        LoopControl::Continue(1) => continue,
+                        LoopControl::Break(1) => break,
+                        LoopControl::Continue(distance) => {
+                            return Ok(LoopControl::Continue(distance - 1));
+                        }
+                        LoopControl::Break(distance) => {
+                            return Ok(LoopControl::Break(distance - 1));
+                        }
                     }
                 }
             }
@@ -120,8 +129,15 @@ fn execute(
                     let result = execute(body, output, data, loop_values);
                     loop_values.pop();
                     data.pop_scope();
-                    if result? == LoopControl::Break {
-                        break;
+                    match result? {
+                        LoopControl::None | LoopControl::Continue(1) => {}
+                        LoopControl::Break(1) => break,
+                        LoopControl::Continue(distance) => {
+                            return Ok(LoopControl::Continue(distance - 1));
+                        }
+                        LoopControl::Break(distance) => {
+                            return Ok(LoopControl::Break(distance - 1));
+                        }
                     }
 
                     let next = current + 1.0;
@@ -155,13 +171,23 @@ fn execute(
                     data.pop_scope();
                     match result? {
                         LoopControl::None => {}
-                        LoopControl::Continue => continue,
-                        LoopControl::Break => break,
+                        LoopControl::Continue(1) => continue,
+                        LoopControl::Break(1) => break,
+                        LoopControl::Continue(distance) => {
+                            return Ok(LoopControl::Continue(distance - 1));
+                        }
+                        LoopControl::Break(distance) => {
+                            return Ok(LoopControl::Break(distance - 1));
+                        }
                     }
                 }
             }
-            Statement::Praeteri => return Ok(LoopControl::Continue),
-            Statement::Exi => return Ok(LoopControl::Break),
+            Statement::Praeteri(target) => {
+                return Ok(LoopControl::Continue(loop_target_distance(*target)));
+            }
+            Statement::Exi(target) => {
+                return Ok(LoopControl::Break(loop_target_distance(*target)));
+            }
             Statement::Declaration {
                 name,
                 initializer,
@@ -247,7 +273,7 @@ fn evaluate_expression(
             .get(name)
             .cloned()
             .ok_or_else(|| undeclared_reference(line, name)),
-        Expression::Pars(level) => loop_value(loop_values, *level, line),
+        Expression::Pars(reference) => loop_value(loop_values, *reference, line),
         Expression::Collection(elements) => {
             let mut values = Vec::with_capacity(elements.len());
             for element in elements {
@@ -295,13 +321,36 @@ fn evaluate_expression(
     }
 }
 
-fn loop_value(loop_values: &[Value], level: usize, line: usize) -> Result<Value, LanguageError> {
-    loop_values.get(level - 1).cloned().ok_or_else(|| {
-        LanguageError::new(
-            line,
-            format!("Pars gradus {level} extra iterationem respondentem adhiberi non potest"),
-        )
-    })
+fn loop_value(
+    loop_values: &[Value],
+    reference: LoopReference,
+    line: usize,
+) -> Result<Value, LanguageError> {
+    let index = match reference {
+        LoopReference::Current => loop_values.len().checked_sub(1),
+        LoopReference::Prior => loop_values.len().checked_sub(2),
+    };
+    index
+        .and_then(|index| loop_values.get(index))
+        .cloned()
+        .ok_or_else(|| {
+            LanguageError::new(
+                line,
+                match reference {
+                    LoopReference::Current => {
+                        "Pars extra iterationem cum valore adhiberi non potest"
+                    }
+                    LoopReference::Prior => "Pars prior ansam superiorem cum valore requirit",
+                },
+            )
+        })
+}
+
+fn loop_target_distance(target: LoopTarget) -> usize {
+    match target {
+        LoopTarget::Current => 1,
+        LoopTarget::Prior => 2,
+    }
 }
 
 fn undeclared_reference(line: usize, name: &str) -> LanguageError {
