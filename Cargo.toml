@@ -1,0 +1,10 @@
+[package]
+name = "latinamachina"
+version = "0.1.0"
+authors = ["Wilhelm Fast <info@wfast.de>"]
+edition = "2024"
+description = "An experimental interpreted programming language inspired by Latin"
+readme = "README.md"
+license = "Apache-2.0"
+
+[dependencies]

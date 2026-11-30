@@ -1,0 +1,9 @@
+repete 3
+    scribe "Salve"
+
+    repete 2
+        scribe "Mundus"
+    finis
+finis
+
+scribe "Finis"
