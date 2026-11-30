@@ -14,19 +14,49 @@ The initial language foundation is implemented:
 - `repete` repeats a block a specified number of times.
 - `finis` closes the most recently opened block.
 - Repetition blocks may be nested.
+- `est` declares data and infers its type from the literal value.
+- `numerus`, `textus`, `veritas`, and `nihil` are the available data types.
 
-Indentation has no syntactic meaning. Variables, expressions, conditions,
-functions, and a type system are not implemented yet.
+Keywords are lowercase and data identifiers begin with an uppercase letter.
+Names are case-sensitive. Indentation has no syntactic meaning.
+
+Function declarations, explicit type annotations, reassignment, expressions,
+and conditions are not defined yet.
 
 ## Example
 
 ```text
+Aetas est 40
+Nomen est "Marcus"
+Activus est verum
+
 repete 3
     scribe "Salve"
 finis
 
 scribe "Finis"
 ```
+
+## Data declarations
+
+Data is declared with `est`; no explicit type annotation is required:
+
+```text
+Aetas est 40
+Temperatura est 36.5
+Nomen est "Marcus"
+Activus est verum
+Absens est falsum
+Vacuum est nihil
+```
+
+All numbers, including literals such as `5` and `40`, have the type `numerus`
+and are stored as floating-point values. Strings have the type `textus`,
+`verum` and `falsum` have the type `veritas`, and `nihil` represents no value.
+The types `integer` and `littera` do not exist.
+
+Declarations currently accept literal values only. The syntax for functions,
+explicit type annotations, and reassignment is intentionally left undefined.
 
 ## Build and test
 
@@ -49,7 +79,7 @@ cargo run --quiet < examples/programm.latina
 On PowerShell:
 
 ```powershell
-
+Get-Content -Raw examples/programm.latina | cargo run --quiet
 ```
 
 ## Author

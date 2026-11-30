@@ -1,15 +1,20 @@
 use crate::LanguageError;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TokenKind {
     Repete,
     Finis,
     Scribe,
-    Number(u64),
+    Est,
+    Verum,
+    Falsum,
+    Nihil,
+    Identifier(String),
+    Number(f64),
     String(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Token {
     pub(crate) kind: TokenKind,
     pub(crate) line: usize,
@@ -70,15 +75,11 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "repete" => TokenKind::Repete,
                 "finis" => TokenKind::Finis,
                 "scribe" => TokenKind::Scribe,
-                _ => match word.parse::<u64>() {
-                    Ok(number) => TokenKind::Number(number),
-                    Err(_) => {
-                        return Err(LanguageError::new(
-                            line_number,
-                            format!("Unbekanntes Wort: {word}"),
-                        ));
-                    }
-                },
+                "est" => TokenKind::Est,
+                "verum" => TokenKind::Verum,
+                "falsum" => TokenKind::Falsum,
+                "nihil" => TokenKind::Nihil,
+                _ => classify_word(word, line_number)?,
             };
 
             tokens.push(Token {
@@ -89,4 +90,28 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
     }
 
     Ok(tokens)
+}
+
+fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> {
+    if let Ok(number) = word.parse::<f64>() {
+        if number.is_finite() {
+            return Ok(TokenKind::Number(number));
+        }
+
+        return Err(LanguageError::new(
+            line,
+            format!("Zahl muss endlich sein: {word}"),
+        ));
+    }
+
+    if word.chars().next().is_some_and(char::is_uppercase) {
+        return Ok(TokenKind::Identifier(word));
+    }
+
+    Err(LanguageError::new(
+        line,
+        format!(
+            "Unbekanntes Schlüsselwort oder ungültiger Datenbezeichner: {word}. Datenbezeichner müssen mit einem Großbuchstaben beginnen"
+        ),
+    ))
 }

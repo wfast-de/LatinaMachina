@@ -3,10 +3,45 @@ use crate::{
     lexer::{Token, TokenKind},
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataType {
+    Numerus,
+    Textus,
+    Veritas,
+    Nihil,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Numerus(f64),
+    Textus(String),
+    Veritas(bool),
+    Nihil,
+}
+
+impl Value {
+    pub fn data_type(&self) -> DataType {
+        match self {
+            Self::Numerus(_) => DataType::Numerus,
+            Self::Textus(_) => DataType::Textus,
+            Self::Veritas(_) => DataType::Veritas,
+            Self::Nihil => DataType::Nihil,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
     Scribe(String),
-    Repeat { count: usize, body: Vec<Statement> },
+    Repeat {
+        count: usize,
+        body: Vec<Statement>,
+    },
+    Declaration {
+        name: String,
+        value: Value,
+        line: usize,
+    },
 }
 
 pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError> {
@@ -37,6 +72,7 @@ impl Parser {
                 }
                 TokenKind::Scribe => statements.push(self.parse_scribe()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
+                TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
                 _ => {
                     return Err(LanguageError::new(
                         token.line,
@@ -78,19 +114,82 @@ impl Parser {
             .advance_option()
             .ok_or_else(|| LanguageError::new(line, "repete erwartet eine Anzahl"))?;
         let count = match count_token.kind {
-            TokenKind::Number(number) => usize::try_from(number).map_err(|_| {
-                LanguageError::new(count_token.line, "Die Anzahl von repete ist zu groß")
-            })?,
+            TokenKind::Number(number)
+                if number >= 0.0 && number.fract() == 0.0 && number <= usize::MAX as f64 =>
+            {
+                number as usize
+            }
+            TokenKind::Number(_) => {
+                return Err(LanguageError::new(
+                    count_token.line,
+                    "repete erwartet eine nichtnegative ganze Zahl",
+                ));
+            }
             _ => {
                 return Err(LanguageError::new(
                     count_token.line,
-                    "repete erwartet eine ganze Zahl",
+                    "repete erwartet eine Zahl",
                 ));
             }
         };
 
         let body = self.parse_block(true)?;
         Ok(Statement::Repeat { count, body })
+    }
+
+    fn parse_declaration(&mut self) -> Result<Statement, LanguageError> {
+        let name_token = self.advance();
+        let TokenKind::Identifier(name) = name_token.kind else {
+            unreachable!("parse_declaration wird nur für Bezeichner aufgerufen");
+        };
+
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Est,
+                ..
+            }) => {}
+            Some(token) => {
+                return Err(LanguageError::new(
+                    token.line,
+                    format!("Deklaration von {name} erwartet das Schlüsselwort est"),
+                ));
+            }
+            None => {
+                return Err(LanguageError::new(
+                    name_token.line,
+                    format!("Deklaration von {name} erwartet das Schlüsselwort est"),
+                ));
+            }
+        }
+
+        let value_token = self.advance_option().ok_or_else(|| {
+            LanguageError::new(
+                name_token.line,
+                format!("Deklaration von {name} erwartet einen Wert"),
+            )
+        })?;
+
+        let value = match value_token.kind {
+            TokenKind::Number(number) => Value::Numerus(number),
+            TokenKind::String(text) => Value::Textus(text),
+            TokenKind::Verum => Value::Veritas(true),
+            TokenKind::Falsum => Value::Veritas(false),
+            TokenKind::Nihil => Value::Nihil,
+            _ => {
+                return Err(LanguageError::new(
+                    value_token.line,
+                    format!(
+                        "Deklaration von {name} erwartet eine Zahl, einen Text, verum, falsum oder nihil"
+                    ),
+                ));
+            }
+        };
+
+        Ok(Statement::Declaration {
+            name,
+            value,
+            line: name_token.line,
+        })
     }
 
     fn peek(&self) -> Option<&Token> {
