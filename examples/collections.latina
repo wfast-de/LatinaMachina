@@ -19,10 +19,9 @@ finis
 
 scribe "=== Nested collections ==="
 repete per Numbers
-    OuterValue est Pars
     repete per Names
-        scribe OuterValue
         scribe Pars
+        scribe Pars-II
     finis
 finis
 

@@ -70,7 +70,7 @@ fn execute(
                             .cloned()
                             .ok_or_else(|| undeclared_reference(*line, name))?,
                     ),
-                    ScribeArgument::Pars => Some(current_loop_value(loop_values, *line)?),
+                    ScribeArgument::Pars(level) => Some(loop_value(loop_values, *level, *line)?),
                 };
 
                 if let Some(value) = value {
@@ -221,7 +221,7 @@ fn evaluate_expression(
             .get(name)
             .cloned()
             .ok_or_else(|| undeclared_reference(line, name)),
-        Expression::Pars => current_loop_value(loop_values, line),
+        Expression::Pars(level) => loop_value(loop_values, *level, line),
         Expression::Collection(elements) => {
             let mut values = Vec::with_capacity(elements.len());
             for element in elements {
@@ -269,11 +269,11 @@ fn evaluate_expression(
     }
 }
 
-fn current_loop_value(loop_values: &[Value], line: usize) -> Result<Value, LanguageError> {
-    loop_values.last().cloned().ok_or_else(|| {
+fn loop_value(loop_values: &[Value], level: usize, line: usize) -> Result<Value, LanguageError> {
+    loop_values.get(level - 1).cloned().ok_or_else(|| {
         LanguageError::new(
             line,
-            "Pars extra iterationem per intervallum adhiberi non potest",
+            format!("Pars gradus {level} extra iterationem respondentem adhiberi non potest"),
         )
     })
 }

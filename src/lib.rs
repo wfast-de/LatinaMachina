@@ -299,15 +299,37 @@ finis"#;
     }
 
     #[test]
-    fn pars_in_iterationibus_nested_ad_innermost_refert() {
+    fn pars_gradus_in_iterationibus_nested_stabiles_manent() {
         let source = r#"repete ab 1 usque ad 2
-    ParsExterior est Pars
     repete ab 10 usque ad 11
-        scribe ParsExterior
         scribe Pars
+        scribe Pars-II
     finis
 finis"#;
         assert_eq!(run(source).unwrap(), "1\n10\n1\n11\n2\n10\n2\n11\n");
+    }
+
+    #[test]
+    fn pars_et_pars_i_eundem_valorem_significant() {
+        let source = r#"repete ab 7 usque ad 7
+    scribe Pars
+    scribe Pars-I
+finis"#;
+        assert_eq!(run(source).unwrap(), "7\n7\n");
+    }
+
+    #[test]
+    fn pars_supportat_gradus_nesting_arbitrarios() {
+        let mut source = String::new();
+        for _ in 0..12 {
+            source.push_str("repete ab 0 usque ad 0\n");
+        }
+        source.push_str("scribe Pars-XII\n");
+        for _ in 0..12 {
+            source.push_str("finis\n");
+        }
+
+        assert_eq!(run(&source).unwrap(), "0\n");
     }
 
     #[test]
@@ -339,6 +361,38 @@ finis"#)
         let assignment = run("Pars est 3").unwrap_err();
         assert!(assignment.message.contains("Pars"));
         assert!(assignment.message.contains("legi tantum"));
+
+        let inactive_level = run(r#"repete ab 0 usque ad 0
+    scribe Pars-II
+finis"#)
+        .unwrap_err();
+        assert!(inactive_level.message.contains("gradus 2"));
+    }
+
+    #[test]
+    fn pars_interior_post_exitum_iterationis_non_adest() {
+        let error = run(r#"repete ab 0 usque ad 0
+    repete ab 0 usque ad 0
+        scribe Pars-II
+    finis
+    scribe Pars-II
+finis"#)
+        .unwrap_err();
+        assert!(error.message.contains("gradus 2"));
+        assert!(error.message.contains("extra iterationem"));
+    }
+
+    #[test]
+    fn omnia_nomina_pars_reservata_sunt() {
+        for name in ["Pars", "Pars-I", "Pars-II", "Pars-X"] {
+            let source = format!("{name} est 1");
+            let error = run(&source).unwrap_err();
+            assert!(error.message.contains("Pars"));
+            assert!(error.message.contains("legi tantum"));
+        }
+
+        let invalid_roman = run("Pars-IIII est 4").unwrap_err();
+        assert!(invalid_roman.message.contains("reservatum invalidum"));
     }
 
     #[test]
@@ -402,15 +456,14 @@ finis"#;
     }
 
     #[test]
-    fn pars_in_collectionibus_nested_ad_innermost_refert() {
+    fn pars_gradus_in_collectionibus_nested_stabiles_manent() {
         let source = r#"Numeri sunt 1 2
 Nomina sunt "A" "B"
 
 repete per Numeri
-    ParsExterior est Pars
     repete per Nomina
-        scribe ParsExterior
         scribe Pars
+        scribe Pars-II
     finis
 finis"#;
         assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");

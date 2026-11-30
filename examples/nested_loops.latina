@@ -1,0 +1,21 @@
+Regions sunt "North" "South"
+Years sunt 2025 2026
+
+scribe "=== Three nested loop levels ==="
+repete per Regions
+    scribe "Level I (region):"
+    scribe Pars
+    scribe Pars-I
+
+    repete per Years
+        scribe "Level II (year):"
+        scribe Pars-II
+
+        repete ab 1 usque ad 2
+            scribe "All active levels:"
+            scribe Pars-I
+            scribe Pars-II
+            scribe Pars-III
+        finis
+    finis
+finis

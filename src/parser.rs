@@ -59,7 +59,7 @@ pub enum ComparisonOperator {
 pub enum Expression {
     Literal(Value),
     Reference(String),
-    Pars,
+    Pars(usize),
     Collection(Vec<Expression>),
     Comparison {
         left: Box<Expression>,
@@ -79,7 +79,7 @@ pub struct ConditionalBranch {
 pub enum ScribeArgument {
     Text(String),
     Reference(String),
-    Pars,
+    Pars(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -169,7 +169,7 @@ impl Parser {
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
                 TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
-                TokenKind::Pars => {
+                TokenKind::Pars(_) => {
                     return Err(LanguageError::new(
                         token.line,
                         "Pars legi tantum potest neque declarari aut assignari",
@@ -213,10 +213,10 @@ impl Parser {
                 line,
             }),
             Some(Token {
-                kind: TokenKind::Pars,
+                kind: TokenKind::Pars(level),
                 ..
             }) => Ok(Statement::Scribe {
-                argument: ScribeArgument::Pars,
+                argument: ScribeArgument::Pars(level),
                 line,
             }),
             Some(token) => Err(LanguageError::new(
@@ -392,7 +392,7 @@ impl Parser {
 
         match token.kind {
             TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
-            TokenKind::Pars => Ok(Expression::Pars),
+            TokenKind::Pars(level) => Ok(Expression::Pars(level)),
             TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
             TokenKind::String(text) => Ok(Expression::Literal(Value::Textus(text))),
             TokenKind::Verum => Ok(Expression::Literal(Value::Veritas(true))),
@@ -466,7 +466,7 @@ impl Parser {
 
         let initializer = match initializer_token.kind {
             TokenKind::Identifier(reference) => Expression::Reference(reference),
-            TokenKind::Pars => Expression::Pars,
+            TokenKind::Pars(level) => Expression::Pars(level),
             TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
             TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
             TokenKind::Verum => Expression::Literal(Value::Veritas(true)),
@@ -525,7 +525,7 @@ impl Parser {
             let token = self.advance();
             let element = match token.kind {
                 TokenKind::Identifier(reference) => Expression::Reference(reference),
-                TokenKind::Pars => Expression::Pars,
+                TokenKind::Pars(level) => Expression::Pars(level),
                 TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
                 TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
                 TokenKind::Verum => Expression::Literal(Value::Veritas(true)),
