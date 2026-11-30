@@ -1,0 +1,67 @@
+Age numerus est 16
+Name textus est "Marcus"
+Active veritas est verum
+Score est 87.5
+NoValue est nihil
+
+scribe "=== Simple condition ==="
+si Age >= 18
+    scribe "Adult"
+alioquin
+    scribe "Not yet an adult"
+finis
+
+scribe "=== Multiple branches ==="
+si Score >= 90
+    scribe "Excellent"
+sin Score >= 75
+    scribe "Good"
+sin Score >= 50
+    scribe "Passed"
+alioquin
+    scribe "Failed"
+finis
+
+scribe "=== Nested conditions ==="
+si Age >= 16
+    si Active
+        scribe "Eligible and active"
+    alioquin
+        scribe "Eligible but inactive"
+    finis
+alioquin
+    scribe "Not eligible"
+finis
+
+scribe "=== Comparison operators ==="
+si Score > 80
+    scribe "Score > 80"
+finis
+si Age >= 16
+    scribe "Age >= 16"
+finis
+si Age < 18
+    scribe "Age < 18"
+finis
+si Score <= 100
+    scribe "Score <= 100"
+finis
+si Name != "Julia"
+    scribe "Name != Julia"
+finis
+si Name aequalis "Marcus"
+    scribe "Name aequalis Marcus"
+finis
+si Active aequalis verum
+    scribe "Active aequalis verum"
+finis
+si NoValue aequalis nihil
+    scribe "NoValue aequalis nihil"
+finis
+
+scribe "=== Stored data ==="
+scribe Age
+scribe Name
+scribe Active
+scribe Score
+scribe NoValue

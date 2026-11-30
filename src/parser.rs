@@ -9,6 +9,7 @@ pub enum DataType {
     Textus,
     Veritas,
     Nihil,
+    Collectio,
 }
 
 impl DataType {
@@ -18,6 +19,7 @@ impl DataType {
             Self::Textus => "textus",
             Self::Veritas => "veritas",
             Self::Nihil => "nihil",
+            Self::Collectio => "collectio",
         }
     }
 }
@@ -28,6 +30,7 @@ pub enum Value {
     Textus(String),
     Veritas(bool),
     Nihil,
+    Collection(Vec<Value>),
 }
 
 impl Value {
@@ -37,6 +40,7 @@ impl Value {
             Self::Textus(_) => DataType::Textus,
             Self::Veritas(_) => DataType::Veritas,
             Self::Nihil => DataType::Nihil,
+            Self::Collection(_) => DataType::Collectio,
         }
     }
 }
@@ -55,6 +59,8 @@ pub enum ComparisonOperator {
 pub enum Expression {
     Literal(Value),
     Reference(String),
+    Pars,
+    Collection(Vec<Expression>),
     Comparison {
         left: Box<Expression>,
         operator: ComparisonOperator,
@@ -73,6 +79,7 @@ pub struct ConditionalBranch {
 pub enum ScribeArgument {
     Text(String),
     Reference(String),
+    Pars,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,9 +92,21 @@ pub enum Statement {
         count: usize,
         body: Vec<Statement>,
     },
+    RangeRepeat {
+        start: Expression,
+        end: Expression,
+        body: Vec<Statement>,
+        line: usize,
+    },
+    CollectionRepeat {
+        collection: Expression,
+        body: Vec<Statement>,
+        line: usize,
+    },
     Declaration {
         name: String,
-        value: Value,
+        initializer: Expression,
+        expected_type: Option<DataType>,
         line: usize,
     },
     Conditional {
@@ -150,6 +169,12 @@ impl Parser {
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
                 TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
+                TokenKind::Pars => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "Pars legi tantum potest neque declarari aut assignari",
+                    ));
+                }
                 _ => {
                     return Err(LanguageError::new(
                         token.line,
@@ -187,6 +212,13 @@ impl Parser {
                 argument: ScribeArgument::Reference(name),
                 line,
             }),
+            Some(Token {
+                kind: TokenKind::Pars,
+                ..
+            }) => Ok(Statement::Scribe {
+                argument: ScribeArgument::Pars,
+                line,
+            }),
             Some(token) => Err(LanguageError::new(
                 token.line,
                 "scribe textum aut referentiam dati exspectat",
@@ -200,6 +232,13 @@ impl Parser {
 
     fn parse_repeat(&mut self) -> Result<Statement, LanguageError> {
         let line = self.advance().line;
+        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Per)) {
+            return self.parse_collection_repeat(line);
+        }
+        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Ab)) {
+            return self.parse_range_repeat(line);
+        }
+
         let count_token = self
             .advance_option()
             .ok_or_else(|| LanguageError::new(line, "repete numerum repetitionum exspectat"))?;
@@ -226,6 +265,36 @@ impl Parser {
         let body = self.parse_block(BlockMode::Finis)?;
         self.consume_finis()?;
         Ok(Statement::Repeat { count, body })
+    }
+
+    fn parse_collection_repeat(&mut self, line: usize) -> Result<Statement, LanguageError> {
+        self.advance();
+        let collection = self.parse_expression_operand(line, "per")?;
+        let body = self.parse_block(BlockMode::Finis)?;
+        self.consume_finis()?;
+
+        Ok(Statement::CollectionRepeat {
+            collection,
+            body,
+            line,
+        })
+    }
+
+    fn parse_range_repeat(&mut self, line: usize) -> Result<Statement, LanguageError> {
+        self.advance();
+        let start = self.parse_expression_operand(line, "ab")?;
+        self.expect_usque(line)?;
+        self.expect_ad(line)?;
+        let end = self.parse_expression_operand(line, "ad")?;
+        let body = self.parse_block(BlockMode::Finis)?;
+        self.consume_finis()?;
+
+        Ok(Statement::RangeRepeat {
+            start,
+            end,
+            body,
+            line,
+        })
     }
 
     fn parse_conditional(&mut self) -> Result<Statement, LanguageError> {
@@ -317,12 +386,13 @@ impl Parser {
         let token = self.advance_option().ok_or_else(|| {
             LanguageError::new(
                 keyword_line,
-                format!("Conditio post '{keyword}' exspectatur"),
+                format!("Expressio post '{keyword}' exspectatur"),
             )
         })?;
 
         match token.kind {
             TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
+            TokenKind::Pars => Ok(Expression::Pars),
             TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
             TokenKind::String(text) => Ok(Expression::Literal(Value::Textus(text))),
             TokenKind::Verum => Ok(Expression::Literal(Value::Veritas(true))),
@@ -330,7 +400,7 @@ impl Parser {
             TokenKind::Nihil => Ok(Expression::Literal(Value::Nihil)),
             _ => Err(LanguageError::new(
                 token.line,
-                format!("Conditio post '{keyword}' invalida est"),
+                format!("Expressio post '{keyword}' invalida est"),
             )),
         }
     }
@@ -340,6 +410,11 @@ impl Parser {
         let TokenKind::Identifier(name) = name_token.kind else {
             unreachable!("parse_declaration tantum nominibus vocatur");
         };
+
+        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Sunt)) {
+            self.advance();
+            return self.parse_collection_declaration(name, name_token.line);
+        }
 
         let explicit_type = match self.advance_option() {
             Some(Token {
@@ -382,27 +457,30 @@ impl Parser {
             self.expect_est(&name)?;
         }
 
-        let value_token = self.advance_option().ok_or_else(|| {
+        let initializer_token = self.advance_option().ok_or_else(|| {
             LanguageError::new(
                 name_token.line,
                 format!("Declaratio {name} valorem exspectat"),
             )
         })?;
 
-        let value = match value_token.kind {
-            TokenKind::Number(number) => Value::Numerus(number),
-            TokenKind::String(text) => Value::Textus(text),
-            TokenKind::Verum => Value::Veritas(true),
-            TokenKind::Falsum => Value::Veritas(false),
-            TokenKind::Nihil => Value::Nihil,
+        let initializer = match initializer_token.kind {
+            TokenKind::Identifier(reference) => Expression::Reference(reference),
+            TokenKind::Pars => Expression::Pars,
+            TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
+            TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
+            TokenKind::Verum => Expression::Literal(Value::Veritas(true)),
+            TokenKind::Falsum => Expression::Literal(Value::Veritas(false)),
+            TokenKind::Nihil => Expression::Literal(Value::Nihil),
             _ => {
                 return Err(LanguageError::new(
-                    value_token.line,
-                    format!("Declaratio {name} numerum, textum, verum, falsum aut nihil exspectat"),
+                    initializer_token.line,
+                    format!("Declaratio {name} valorem aut referentiam dati exspectat"),
                 ));
             }
         };
 
+        let mut expected_runtime_type = None;
         if let Some((expected_type, type_line)) = explicit_type {
             if expected_type == DataType::Nihil {
                 return Err(LanguageError::new(
@@ -411,24 +489,98 @@ impl Parser {
                 ));
             }
 
-            let actual_type = value.data_type();
-            if expected_type != actual_type {
-                return Err(LanguageError::new(
-                    value_token.line,
-                    format!(
-                        "Conflictus generis in {name}: genus '{}' valorem eiusdem generis requirit, sed genus '{}' inventum est",
-                        expected_type.name(),
-                        actual_type.name(),
-                    ),
-                ));
+            if let Expression::Literal(value) = &initializer {
+                let actual_type = value.data_type();
+                if expected_type != actual_type {
+                    return Err(LanguageError::new(
+                        initializer_token.line,
+                        format!(
+                            "Conflictus generis in {name}: genus '{}' valorem eiusdem generis requirit, sed genus '{}' inventum est",
+                            expected_type.name(),
+                            actual_type.name(),
+                        ),
+                    ));
+                }
+            } else {
+                expected_runtime_type = Some(expected_type);
             }
         }
 
         Ok(Statement::Declaration {
             name,
-            value,
+            initializer,
+            expected_type: expected_runtime_type,
             line: name_token.line,
         })
+    }
+
+    fn parse_collection_declaration(
+        &mut self,
+        name: String,
+        line: usize,
+    ) -> Result<Statement, LanguageError> {
+        let mut elements = Vec::new();
+
+        while self.peek().is_some_and(|token| token.line == line) {
+            let token = self.advance();
+            let element = match token.kind {
+                TokenKind::Identifier(reference) => Expression::Reference(reference),
+                TokenKind::Pars => Expression::Pars,
+                TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
+                TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
+                TokenKind::Verum => Expression::Literal(Value::Veritas(true)),
+                TokenKind::Falsum => Expression::Literal(Value::Veritas(false)),
+                TokenKind::Nihil => Expression::Literal(Value::Nihil),
+                _ => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        format!("Valor collectionis {name} invalidus est"),
+                    ));
+                }
+            };
+            elements.push(element);
+        }
+
+        Ok(Statement::Declaration {
+            name,
+            initializer: Expression::Collection(elements),
+            expected_type: None,
+            line,
+        })
+    }
+
+    fn expect_usque(&mut self, line: usize) -> Result<(), LanguageError> {
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Usque,
+                ..
+            }) => Ok(()),
+            Some(token) => Err(LanguageError::new(
+                token.line,
+                "Forma 'usque ad' post terminum initialem exspectatur",
+            )),
+            None => Err(LanguageError::new(
+                line,
+                "Forma 'usque ad' post terminum initialem exspectatur",
+            )),
+        }
+    }
+
+    fn expect_ad(&mut self, line: usize) -> Result<(), LanguageError> {
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Ad,
+                ..
+            }) => Ok(()),
+            Some(token) => Err(LanguageError::new(
+                token.line,
+                "Verbum 'ad' post 'usque' exspectatur",
+            )),
+            None => Err(LanguageError::new(
+                line,
+                "Verbum 'ad' post 'usque' exspectatur",
+            )),
+        }
     }
 
     fn expect_est(&mut self, name: &str) -> Result<(), LanguageError> {

@@ -41,7 +41,7 @@ pub fn run(source: &str) -> Result<String, LanguageError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DataType, Statement, Value, lexer::lex, parser::parse, run};
+    use super::{DataType, Expression, Statement, Value, lexer::lex, parser::parse, run};
 
     #[test]
     fn scribe_gibt_text_aus() {
@@ -271,6 +271,173 @@ finis"#)
     }
 
     #[test]
+    fn repete_per_intervallum_utrosque_terminos_includit() {
+        let source = r#"repete ab 0 usque ad 10
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+    }
+
+    #[test]
+    fn repete_per_intervallum_terminos_dynamicos_semel_aestimat() {
+        let source = r#"Initium est 2
+Terminus est 5
+
+repete ab Initium usque ad Terminus
+    Terminus est 100
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "2\n3\n4\n5\n");
+    }
+
+    #[test]
+    fn repete_per_intervallum_vacuum_est_si_initium_maius_est() {
+        let source = r#"repete ab 5 usque ad 2
+    scribe "Numquam"
+finis"#;
+        assert_eq!(run(source).unwrap(), "");
+    }
+
+    #[test]
+    fn pars_in_iterationibus_nested_ad_innermost_refert() {
+        let source = r#"repete ab 1 usque ad 2
+    ParsExterior est Pars
+    repete ab 10 usque ad 11
+        scribe ParsExterior
+        scribe Pars
+    finis
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\n10\n1\n11\n2\n10\n2\n11\n");
+    }
+
+    #[test]
+    fn termini_intervalli_debent_esse_numeri() {
+        let invalid_start = run(r#"Initium est "zero"
+repete ab Initium usque ad 2
+    scribe Pars
+finis"#)
+        .unwrap_err();
+        assert!(invalid_start.message.contains("initialis"));
+        assert!(invalid_start.message.contains("numerus"));
+        assert!(invalid_start.message.contains("textus"));
+
+        let invalid_end = run(r#"Terminus est falsum
+repete ab 0 usque ad Terminus
+    scribe Pars
+finis"#)
+        .unwrap_err();
+        assert!(invalid_end.message.contains("finalis"));
+        assert!(invalid_end.message.contains("veritas"));
+    }
+
+    #[test]
+    fn pars_extra_intervallum_et_assignatio_ad_pars_reiciuntur() {
+        let outside = run("scribe Pars").unwrap_err();
+        assert!(outside.message.contains("Pars"));
+        assert!(outside.message.contains("extra iterationem"));
+
+        let assignment = run("Pars est 3").unwrap_err();
+        assert!(assignment.message.contains("Pars"));
+        assert!(assignment.message.contains("legi tantum"));
+    }
+
+    #[test]
+    fn syntax_intervalli_invalida_reicitur() {
+        let missing_usque = run(r#"repete ab 0 ad 2
+    scribe Pars
+finis"#)
+        .unwrap_err();
+        assert!(missing_usque.message.contains("usque ad"));
+
+        let missing_ad = run(r#"repete ab 0 usque 2
+    scribe Pars
+finis"#)
+        .unwrap_err();
+        assert!(missing_ad.message.contains("ad"));
+
+        let missing_finis = run("repete ab 0 usque ad 2\n    scribe Pars").unwrap_err();
+        assert!(missing_finis.message.contains("finis"));
+    }
+
+    #[test]
+    fn sunt_creat_collectionem_et_repete_per_servat_ordinem() {
+        let source = r#"Numeri sunt 10 20 30
+
+repete per Numeri
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "10\n20\n30\n");
+    }
+
+    #[test]
+    fn repete_per_collectionem_textuum_percurrit() {
+        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+
+repete per Nomina
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "Marcus\nJulia\nAnna\n");
+    }
+
+    #[test]
+    fn elementa_collectionis_possunt_esse_referentiae() {
+        let source = r#"Primus est 10
+Secundus est 20
+Numeri sunt Primus Secundus 30
+
+repete per Numeri
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "10\n20\n30\n");
+    }
+
+    #[test]
+    fn collectio_vacua_nullam_iterationem_facit() {
+        let source = r#"Vacua sunt
+
+repete per Vacua
+    scribe "Numquam"
+finis"#;
+        assert_eq!(run(source).unwrap(), "");
+    }
+
+    #[test]
+    fn pars_in_collectionibus_nested_ad_innermost_refert() {
+        let source = r#"Numeri sunt 1 2
+Nomina sunt "A" "B"
+
+repete per Numeri
+    ParsExterior est Pars
+    repete per Nomina
+        scribe ParsExterior
+        scribe Pars
+    finis
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");
+    }
+
+    #[test]
+    fn repete_per_valorem_non_iterabilem_reicit() {
+        let source = r#"Aetas est 20
+
+repete per Aetas
+    scribe Pars
+finis"#;
+        let error = run(source).unwrap_err();
+        assert!(error.message.contains("iterabilem"));
+        assert!(error.message.contains("numerus"));
+    }
+
+    #[test]
+    fn syntax_collectionis_invalida_reicitur() {
+        let invalid_element = run("Numeri sunt 1 repete 2").unwrap_err();
+        assert!(invalid_element.message.contains("Valor collectionis"));
+
+        let missing_collection = run("repete per").unwrap_err();
+        assert!(missing_collection.message.contains("per"));
+    }
+
+    #[test]
     fn verschachtelte_repete_bloecke_werden_korrekt_ausgefuehrt() {
         let source = r#"repete 3
     scribe "Salve"
@@ -300,32 +467,38 @@ Vacuum est nihil"#;
             vec![
                 Statement::Declaration {
                     name: "Aetas".into(),
-                    value: Value::Numerus(40.0),
+                    initializer: Expression::Literal(Value::Numerus(40.0)),
+                    expected_type: None,
                     line: 1,
                 },
                 Statement::Declaration {
                     name: "Temperatura".into(),
-                    value: Value::Numerus(36.5),
+                    initializer: Expression::Literal(Value::Numerus(36.5)),
+                    expected_type: None,
                     line: 2,
                 },
                 Statement::Declaration {
                     name: "Nomen".into(),
-                    value: Value::Textus("Marcus".into()),
+                    initializer: Expression::Literal(Value::Textus("Marcus".into())),
+                    expected_type: None,
                     line: 3,
                 },
                 Statement::Declaration {
                     name: "Activus".into(),
-                    value: Value::Veritas(true),
+                    initializer: Expression::Literal(Value::Veritas(true)),
+                    expected_type: None,
                     line: 4,
                 },
                 Statement::Declaration {
                     name: "Absens".into(),
-                    value: Value::Veritas(false),
+                    initializer: Expression::Literal(Value::Veritas(false)),
+                    expected_type: None,
                     line: 5,
                 },
                 Statement::Declaration {
                     name: "Vacuum".into(),
-                    value: Value::Nihil,
+                    initializer: Expression::Literal(Value::Nihil),
+                    expected_type: None,
                     line: 6,
                 },
             ]
@@ -334,7 +507,10 @@ Vacuum est nihil"#;
         let inferred_types: Vec<DataType> = program
             .iter()
             .map(|statement| match statement {
-                Statement::Declaration { value, .. } => value.data_type(),
+                Statement::Declaration {
+                    initializer: Expression::Literal(value),
+                    ..
+                } => value.data_type(),
                 _ => unreachable!(),
             })
             .collect();

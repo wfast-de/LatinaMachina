@@ -1,67 +1,187 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use crate::{ComparisonOperator, Expression, LanguageError, ScribeArgument, Statement, Value};
+use crate::{
+    ComparisonOperator, DataType, Expression, LanguageError, ScribeArgument, Statement, Value,
+};
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
     let mut output = String::new();
-    let mut data = HashMap::new();
-    execute(program, &mut output, &mut data)?;
+    let mut data = Environment::new();
+    let mut loop_values = Vec::new();
+    execute(program, &mut output, &mut data, &mut loop_values)?;
     Ok(output)
+}
+
+struct Environment {
+    scopes: Vec<HashMap<String, Value>>,
+}
+
+impl Environment {
+    fn new() -> Self {
+        Self {
+            scopes: vec![HashMap::new()],
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&Value> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn declare(&mut self, name: String, value: Value) -> bool {
+        match self
+            .scopes
+            .last_mut()
+            .expect("ambitus semper adest")
+            .entry(name)
+        {
+            Entry::Vacant(entry) => {
+                entry.insert(value);
+                true
+            }
+            Entry::Occupied(_) => false,
+        }
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
 }
 
 fn execute(
     statements: &[Statement],
     output: &mut String,
-    data: &mut HashMap<String, Value>,
+    data: &mut Environment,
+    loop_values: &mut Vec<Value>,
 ) -> Result<(), LanguageError> {
     for statement in statements {
         match statement {
             Statement::Scribe { argument, line } => {
-                match argument {
-                    ScribeArgument::Text(text) => output.push_str(text),
-                    ScribeArgument::Reference(name) => {
-                        let value = data.get(name).ok_or_else(|| {
-                            LanguageError::new(
-                                *line,
-                                format!("Referentia dati {name} non declarata est"),
-                            )
-                        })?;
-                        append_value(output, value);
+                let value = match argument {
+                    ScribeArgument::Text(text) => {
+                        output.push_str(text);
+                        None
                     }
+                    ScribeArgument::Reference(name) => Some(
+                        data.get(name)
+                            .cloned()
+                            .ok_or_else(|| undeclared_reference(*line, name))?,
+                    ),
+                    ScribeArgument::Pars => Some(current_loop_value(loop_values, *line)?),
+                };
+
+                if let Some(value) = value {
+                    append_value(output, &value, *line)?;
                 }
                 output.push('\n');
             }
             Statement::Repeat { count, body } => {
                 for _ in 0..*count {
-                    execute(body, output, data)?;
+                    data.push_scope();
+                    let result = execute(body, output, data, loop_values);
+                    data.pop_scope();
+                    result?;
                 }
             }
-            Statement::Declaration { name, value, line } => match data.entry(name.clone()) {
-                Entry::Vacant(entry) => {
-                    entry.insert(value.clone());
+            Statement::RangeRepeat {
+                start,
+                end,
+                body,
+                line,
+            } => {
+                let start = evaluate_expression(start, data, loop_values, *line)?;
+                let end = evaluate_expression(end, data, loop_values, *line)?;
+                let Value::Numerus(start) = start else {
+                    return Err(range_type_error(*line, "initialis", start.data_type()));
+                };
+                let Value::Numerus(end) = end else {
+                    return Err(range_type_error(*line, "finalis", end.data_type()));
+                };
+
+                let mut current = start;
+                while current <= end {
+                    data.push_scope();
+                    loop_values.push(Value::Numerus(current));
+                    let result = execute(body, output, data, loop_values);
+                    loop_values.pop();
+                    data.pop_scope();
+                    result?;
+
+                    let next = current + 1.0;
+                    if next <= current {
+                        break;
+                    }
+                    current = next;
                 }
-                Entry::Occupied(_) => {
+            }
+            Statement::CollectionRepeat {
+                collection,
+                body,
+                line,
+            } => {
+                let collection = evaluate_expression(collection, data, loop_values, *line)?;
+                let Value::Collection(elements) = collection else {
+                    return Err(LanguageError::new(
+                        *line,
+                        format!(
+                            "repete per valorem iterabilem requirit, sed genus '{}' inventum est",
+                            collection.data_type().name()
+                        ),
+                    ));
+                };
+
+                for element in elements {
+                    data.push_scope();
+                    loop_values.push(element);
+                    let result = execute(body, output, data, loop_values);
+                    loop_values.pop();
+                    data.pop_scope();
+                    result?;
+                }
+            }
+            Statement::Declaration {
+                name,
+                initializer,
+                expected_type,
+                line,
+            } => {
+                let value = evaluate_expression(initializer, data, loop_values, *line)?;
+                if let Some(expected_type) = expected_type
+                    && *expected_type != value.data_type()
+                {
+                    return Err(type_conflict(
+                        *line,
+                        name,
+                        *expected_type,
+                        value.data_type(),
+                    ));
+                }
+
+                if !data.declare(name.clone(), value) {
                     return Err(LanguageError::new(
                         *line,
                         format!("{name} iam declarata est; assignatio nova nondum definita est"),
                     ));
                 }
-            },
+            }
             Statement::Conditional {
                 branches,
                 otherwise,
             } => {
                 let mut branch_executed = false;
                 for branch in branches {
-                    if evaluate_condition(&branch.condition, data, branch.line)? {
-                        execute(&branch.body, output, data)?;
+                    if evaluate_condition(&branch.condition, data, loop_values, branch.line)? {
+                        execute(&branch.body, output, data, loop_values)?;
                         branch_executed = true;
                         break;
                     }
                 }
 
                 if !branch_executed && let Some(body) = otherwise {
-                    execute(body, output, data)?;
+                    execute(body, output, data, loop_values)?;
                 }
             }
         }
@@ -72,10 +192,11 @@ fn execute(
 
 fn evaluate_condition(
     expression: &Expression,
-    data: &HashMap<String, Value>,
+    data: &Environment,
+    loop_values: &[Value],
     line: usize,
 ) -> Result<bool, LanguageError> {
-    let value = evaluate_expression(expression, data, line)?;
+    let value = evaluate_expression(expression, data, loop_values, line)?;
     match value {
         Value::Veritas(value) => Ok(value),
         other => Err(LanguageError::new(
@@ -90,21 +211,31 @@ fn evaluate_condition(
 
 fn evaluate_expression(
     expression: &Expression,
-    data: &HashMap<String, Value>,
+    data: &Environment,
+    loop_values: &[Value],
     line: usize,
 ) -> Result<Value, LanguageError> {
     match expression {
         Expression::Literal(value) => Ok(value.clone()),
-        Expression::Reference(name) => data.get(name).cloned().ok_or_else(|| {
-            LanguageError::new(line, format!("Referentia dati {name} non declarata est"))
-        }),
+        Expression::Reference(name) => data
+            .get(name)
+            .cloned()
+            .ok_or_else(|| undeclared_reference(line, name)),
+        Expression::Pars => current_loop_value(loop_values, line),
+        Expression::Collection(elements) => {
+            let mut values = Vec::with_capacity(elements.len());
+            for element in elements {
+                values.push(evaluate_expression(element, data, loop_values, line)?);
+            }
+            Ok(Value::Collection(values))
+        }
         Expression::Comparison {
             left,
             operator,
             right,
         } => {
-            let left = evaluate_expression(left, data, line)?;
-            let right = evaluate_expression(right, data, line)?;
+            let left = evaluate_expression(left, data, loop_values, line)?;
+            let right = evaluate_expression(right, data, loop_values, line)?;
             let result = match operator {
                 ComparisonOperator::Equal => values_equal(&left, &right, *operator, line)?,
                 ComparisonOperator::NotEqual => !values_equal(&left, &right, *operator, line)?,
@@ -138,6 +269,40 @@ fn evaluate_expression(
     }
 }
 
+fn current_loop_value(loop_values: &[Value], line: usize) -> Result<Value, LanguageError> {
+    loop_values.last().cloned().ok_or_else(|| {
+        LanguageError::new(
+            line,
+            "Pars extra iterationem per intervallum adhiberi non potest",
+        )
+    })
+}
+
+fn undeclared_reference(line: usize, name: &str) -> LanguageError {
+    LanguageError::new(line, format!("Referentia dati {name} non declarata est"))
+}
+
+fn range_type_error(line: usize, boundary: &str, actual: DataType) -> LanguageError {
+    LanguageError::new(
+        line,
+        format!(
+            "Terminus {boundary} generis 'numerus' esse debet, sed genus '{}' inventum est",
+            actual.name()
+        ),
+    )
+}
+
+fn type_conflict(line: usize, name: &str, expected: DataType, actual: DataType) -> LanguageError {
+    LanguageError::new(
+        line,
+        format!(
+            "Conflictus generis in {name}: genus '{}' valorem eiusdem generis requirit, sed genus '{}' inventum est",
+            expected.name(),
+            actual.name(),
+        ),
+    )
+}
+
 fn values_equal(
     left: &Value,
     right: &Value,
@@ -149,6 +314,10 @@ fn values_equal(
         (Value::Textus(left), Value::Textus(right)) => Ok(left == right),
         (Value::Veritas(left), Value::Veritas(right)) => Ok(left == right),
         (Value::Nihil, Value::Nihil) => Ok(true),
+        (Value::Collection(_), Value::Collection(_)) => Err(LanguageError::new(
+            line,
+            "Comparatio collectionum nondum permittitur",
+        )),
         _ => Err(LanguageError::new(
             line,
             format!(
@@ -172,12 +341,19 @@ fn comparison_symbol(operator: ComparisonOperator) -> &'static str {
     }
 }
 
-fn append_value(output: &mut String, value: &Value) {
+fn append_value(output: &mut String, value: &Value, line: usize) -> Result<(), LanguageError> {
     match value {
         Value::Numerus(number) => output.push_str(&number.to_string()),
         Value::Textus(text) => output.push_str(text),
         Value::Veritas(true) => output.push_str("verum"),
         Value::Veritas(false) => output.push_str("falsum"),
         Value::Nihil => output.push_str("nihil"),
+        Value::Collection(_) => {
+            return Err(LanguageError::new(
+                line,
+                "scribe collectionem directe scribere non potest",
+            ));
+        }
     }
+    Ok(())
 }

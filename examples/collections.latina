@@ -1,0 +1,32 @@
+Numbers sunt 10 20 30
+Names sunt "Marcus" "Julia" "Anna"
+Empty sunt
+
+scribe "=== Number collection ==="
+repete per Numbers
+    scribe Pars
+finis
+
+scribe "=== Text collection ==="
+repete per Names
+    scribe Pars
+finis
+
+scribe "=== Empty collection ==="
+repete per Empty
+    scribe "This line is never printed"
+finis
+
+scribe "=== Nested collections ==="
+repete per Numbers
+    OuterValue est Pars
+    repete per Names
+        scribe OuterValue
+        scribe Pars
+    finis
+finis
+
+scribe "=== Inclusive number range ==="
+repete ab 0 usque ad 3
+    scribe Pars
+finis
