@@ -672,6 +672,65 @@ finis"#;
     }
 
     #[test]
+    fn in_valores_primitivos_in_collectione_invenit() {
+        let source = r#"Mixta sunt 10 "Marcus" verum nihil
+Nomen est "Marcus"
+
+si 10 in Mixta
+    scribe "numerus"
+finis
+si Nomen in Mixta
+    scribe "textus"
+finis
+si verum in Mixta
+    scribe "veritas"
+finis
+si nihil in Mixta
+    scribe "nihil"
+finis"#;
+        assert_eq!(run(source).unwrap(), "numerus\ntextus\nveritas\nnihil\n");
+    }
+
+    #[test]
+    fn in_falsum_reddit_si_valor_abest_aut_collectio_vacua_est() {
+        let source = r#"Numeri sunt 10 20
+Vacua sunt
+
+si 99 in Numeri
+    scribe "Numquam"
+alioquin
+    scribe "absens"
+finis
+si 1 in Vacua
+    scribe "Numquam"
+alioquin
+    scribe "vacua"
+finis"#;
+        assert_eq!(run(source).unwrap(), "absens\nvacua\n");
+    }
+
+    #[test]
+    fn in_collectionem_ad_dextram_et_valorem_primitivum_requirit() {
+        let not_collection = run(r#"Aetas est 20
+si 20 in Aetas
+    scribe "Numquam"
+finis"#)
+        .unwrap_err();
+        assert!(not_collection.message.contains("'in'"));
+        assert!(not_collection.message.contains("collectionem ad dextram"));
+        assert!(not_collection.message.contains("numerus"));
+
+        let collection_on_left = run(r#"Interna sunt 1
+Externa sunt Interna
+si Interna in Externa
+    scribe "Numquam"
+finis"#)
+        .unwrap_err();
+        assert!(collection_on_left.message.contains("'in'"));
+        assert!(collection_on_left.message.contains("valorem primitivum"));
+    }
+
+    #[test]
     fn pars_prior_in_collectionibus_ad_ansam_superiorem_refert() {
         let source = r#"Numeri sunt 1 2
 Nomina sunt "A" "B"

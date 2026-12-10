@@ -53,6 +53,7 @@ pub enum ComparisonOperator {
     LessThanOrEqual,
     NotEqual,
     Equal,
+    In,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -571,6 +572,7 @@ impl Parser {
             Some(TokenKind::LessThanOrEqual) => Some(ComparisonOperator::LessThanOrEqual),
             Some(TokenKind::Inaequalis) => Some(ComparisonOperator::NotEqual),
             Some(TokenKind::Aequalis) => Some(ComparisonOperator::Equal),
+            Some(TokenKind::In) => Some(ComparisonOperator::In),
             _ => None,
         };
 

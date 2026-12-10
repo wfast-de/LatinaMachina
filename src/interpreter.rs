@@ -352,6 +352,7 @@ fn evaluate_expression(
             let result = match operator {
                 ComparisonOperator::Equal => values_equal(&left, &right, *operator, line)?,
                 ComparisonOperator::NotEqual => !values_equal(&left, &right, *operator, line)?,
+                ComparisonOperator::In => value_is_in_collection(&left, &right, line)?,
                 ComparisonOperator::GreaterThan
                 | ComparisonOperator::GreaterThanOrEqual
                 | ComparisonOperator::LessThan
@@ -373,7 +374,9 @@ fn evaluate_expression(
                         ComparisonOperator::GreaterThanOrEqual => left >= right,
                         ComparisonOperator::LessThan => left < right,
                         ComparisonOperator::LessThanOrEqual => left <= right,
-                        ComparisonOperator::Equal | ComparisonOperator::NotEqual => unreachable!(),
+                        ComparisonOperator::Equal
+                        | ComparisonOperator::NotEqual
+                        | ComparisonOperator::In => unreachable!(),
                     }
                 }
             };
@@ -491,6 +494,43 @@ fn values_equal(
     }
 }
 
+fn value_is_in_collection(
+    sought: &Value,
+    collection: &Value,
+    line: usize,
+) -> Result<bool, LanguageError> {
+    if matches!(sought, Value::Collection(_)) {
+        return Err(LanguageError::new(
+            line,
+            "Comparatio 'in' valorem primitivum ad sinistram requirit",
+        ));
+    }
+
+    let Value::Collection(elements) = collection else {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Comparatio 'in' collectionem ad dextram requirit, sed genus '{}' inventum est",
+                collection.data_type().name()
+            ),
+        ));
+    };
+
+    Ok(elements
+        .iter()
+        .any(|element| primitive_values_equal(element, sought)))
+}
+
+fn primitive_values_equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Numerus(left), Value::Numerus(right)) => left == right,
+        (Value::Textus(left), Value::Textus(right)) => left == right,
+        (Value::Veritas(left), Value::Veritas(right)) => left == right,
+        (Value::Nihil, Value::Nihil) => true,
+        _ => false,
+    }
+}
+
 fn comparison_symbol(operator: ComparisonOperator) -> &'static str {
     match operator {
         ComparisonOperator::GreaterThan => ">",
@@ -499,6 +539,7 @@ fn comparison_symbol(operator: ComparisonOperator) -> &'static str {
         ComparisonOperator::LessThanOrEqual => "<=",
         ComparisonOperator::NotEqual => "inaequalis",
         ComparisonOperator::Equal => "aequalis",
+        ComparisonOperator::In => "in",
     }
 }
 

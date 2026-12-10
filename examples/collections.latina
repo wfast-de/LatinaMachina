@@ -28,6 +28,9 @@ finis
 repete per Selected
     scribe Pars
 finis
+si 20 in Selected
+    scribe "Selected contains 20"
+finis
 
 scribe "=== Nested collections ==="
 repete per Numbers
