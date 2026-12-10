@@ -46,8 +46,8 @@ finis
 si Score <= 100
     scribe "Score <= 100"
 finis
-si Name != "Julia"
-    scribe "Name != Julia"
+si Name inaequalis "Julia"
+    scribe "Name inaequalis Julia"
 finis
 si Name aequalis "Marcus"
     scribe "Name aequalis Marcus"

@@ -60,6 +60,7 @@ pub enum Expression {
     Literal(Value),
     Reference(String),
     Pars(LoopReference),
+    Index(LoopReference),
     Collection(Vec<Expression>),
     Comparison {
         left: Box<Expression>,
@@ -92,6 +93,7 @@ pub enum ScribeArgument {
     Text(String),
     Reference(String),
     Pars(LoopReference),
+    Index(LoopReference),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +117,11 @@ pub enum Statement {
         body: Vec<Statement>,
         line: usize,
     },
+    Add {
+        value: Expression,
+        collection: String,
+        line: usize,
+    },
     Praeteri(LoopTarget),
     Exi(LoopTarget),
     Declaration {
@@ -135,6 +142,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError>
         position: 0,
         loop_depth: 0,
         value_loop_depth: 0,
+        collection_loop_depth: 0,
     };
     parser.parse_block(BlockMode::Program)
 }
@@ -151,6 +159,7 @@ struct Parser {
     position: usize,
     loop_depth: usize,
     value_loop_depth: usize,
+    collection_loop_depth: usize,
 }
 
 impl Parser {
@@ -185,6 +194,7 @@ impl Parser {
                 }
                 TokenKind::Scribe => statements.push(self.parse_scribe()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
+                TokenKind::Adde => statements.push(self.parse_add()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
                 TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
@@ -193,6 +203,12 @@ impl Parser {
                     return Err(LanguageError::new(
                         token.line,
                         "Pars legi tantum potest neque declarari aut assignari",
+                    ));
+                }
+                TokenKind::Index => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "Index legi tantum potest neque declarari aut assignari",
                     ));
                 }
                 TokenKind::Prior => {
@@ -248,6 +264,16 @@ impl Parser {
                     line,
                 })
             }
+            Some(Token {
+                kind: TokenKind::Index,
+                ..
+            }) => {
+                let reference = self.parse_index_reference(line)?;
+                Ok(Statement::Scribe {
+                    argument: ScribeArgument::Index(reference),
+                    line,
+                })
+            }
             Some(token) => Err(LanguageError::new(
                 token.line,
                 "scribe textum aut referentiam dati exspectat",
@@ -291,14 +317,63 @@ impl Parser {
             }
         };
 
-        let body = self.parse_loop_body(false)?;
+        let body = self.parse_loop_body(false, false)?;
         Ok(Statement::Repeat { count, body })
+    }
+
+    fn parse_add(&mut self) -> Result<Statement, LanguageError> {
+        let line = self.advance().line;
+        let value = self.parse_expression_operand(line, "adde")?;
+
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Ad,
+                ..
+            }) => {}
+            Some(token) => {
+                return Err(LanguageError::new(
+                    token.line,
+                    "adde verbum 'ad' post valorem exspectat",
+                ));
+            }
+            None => {
+                return Err(LanguageError::new(
+                    line,
+                    "adde verbum 'ad' post valorem exspectat",
+                ));
+            }
+        }
+
+        let collection = match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Identifier(name),
+                ..
+            }) => name,
+            Some(token) => {
+                return Err(LanguageError::new(
+                    token.line,
+                    "adde nomen collectionis post 'ad' exspectat",
+                ));
+            }
+            None => {
+                return Err(LanguageError::new(
+                    line,
+                    "adde nomen collectionis post 'ad' exspectat",
+                ));
+            }
+        };
+
+        Ok(Statement::Add {
+            value,
+            collection,
+            line,
+        })
     }
 
     fn parse_collection_repeat(&mut self, line: usize) -> Result<Statement, LanguageError> {
         self.advance();
         let collection = self.parse_expression_operand(line, "per")?;
-        let body = self.parse_loop_body(true)?;
+        let body = self.parse_loop_body(true, true)?;
 
         Ok(Statement::CollectionRepeat {
             collection,
@@ -313,7 +388,7 @@ impl Parser {
         self.expect_usque(line)?;
         self.expect_ad(line)?;
         let end = self.parse_expression_operand(line, "ad")?;
-        let body = self.parse_loop_body(true)?;
+        let body = self.parse_loop_body(true, false)?;
 
         Ok(Statement::RangeRepeat {
             start,
@@ -379,12 +454,49 @@ impl Parser {
         Ok(reference)
     }
 
-    fn parse_loop_body(&mut self, provides_value: bool) -> Result<Vec<Statement>, LanguageError> {
+    fn parse_index_reference(&mut self, line: usize) -> Result<LoopReference, LanguageError> {
+        let reference = if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Prior)) {
+            self.advance();
+            LoopReference::Prior
+        } else {
+            LoopReference::Current
+        };
+        let required_depth = if reference == LoopReference::Prior {
+            2
+        } else {
+            1
+        };
+
+        if self.collection_loop_depth < required_depth {
+            return Err(LanguageError::new(
+                line,
+                if reference == LoopReference::Prior {
+                    "Index prior ansam collectionis superiorem requirit"
+                } else {
+                    "Index extra iterationem collectionis adhiberi non potest"
+                },
+            ));
+        }
+
+        Ok(reference)
+    }
+
+    fn parse_loop_body(
+        &mut self,
+        provides_value: bool,
+        provides_index: bool,
+    ) -> Result<Vec<Statement>, LanguageError> {
         self.loop_depth += 1;
         if provides_value {
             self.value_loop_depth += 1;
         }
+        if provides_index {
+            self.collection_loop_depth += 1;
+        }
         let body = self.parse_block(BlockMode::Finis);
+        if provides_index {
+            self.collection_loop_depth -= 1;
+        }
         if provides_value {
             self.value_loop_depth -= 1;
         }
@@ -457,7 +569,7 @@ impl Parser {
             Some(TokenKind::GreaterThanOrEqual) => Some(ComparisonOperator::GreaterThanOrEqual),
             Some(TokenKind::LessThan) => Some(ComparisonOperator::LessThan),
             Some(TokenKind::LessThanOrEqual) => Some(ComparisonOperator::LessThanOrEqual),
-            Some(TokenKind::NotEqual) => Some(ComparisonOperator::NotEqual),
+            Some(TokenKind::Inaequalis) => Some(ComparisonOperator::NotEqual),
             Some(TokenKind::Aequalis) => Some(ComparisonOperator::Equal),
             _ => None,
         };
@@ -490,6 +602,7 @@ impl Parser {
         match token.kind {
             TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
             TokenKind::Pars => Ok(Expression::Pars(self.parse_loop_reference(token.line)?)),
+            TokenKind::Index => Ok(Expression::Index(self.parse_index_reference(token.line)?)),
             TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
             TokenKind::String(text) => Ok(Expression::Literal(Value::Textus(text))),
             TokenKind::Verum => Ok(Expression::Literal(Value::Veritas(true))),
@@ -564,6 +677,9 @@ impl Parser {
         let initializer = match initializer_token.kind {
             TokenKind::Identifier(reference) => Expression::Reference(reference),
             TokenKind::Pars => Expression::Pars(self.parse_loop_reference(initializer_token.line)?),
+            TokenKind::Index => {
+                Expression::Index(self.parse_index_reference(initializer_token.line)?)
+            }
             TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
             TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
             TokenKind::Verum => Expression::Literal(Value::Veritas(true)),
@@ -623,6 +739,7 @@ impl Parser {
             let element = match token.kind {
                 TokenKind::Identifier(reference) => Expression::Reference(reference),
                 TokenKind::Pars => Expression::Pars(self.parse_loop_reference(token.line)?),
+                TokenKind::Index => Expression::Index(self.parse_index_reference(token.line)?),
                 TokenKind::Number(number) => Expression::Literal(Value::Numerus(number)),
                 TokenKind::String(text) => Expression::Literal(Value::Textus(text)),
                 TokenKind::Verum => Expression::Literal(Value::Veritas(true)),

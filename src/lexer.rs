@@ -3,6 +3,7 @@ use crate::LanguageError;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TokenKind {
     Repete,
+    Adde,
     Praeteri,
     Exi,
     Per,
@@ -10,6 +11,7 @@ pub(crate) enum TokenKind {
     Usque,
     Ad,
     Pars,
+    Index,
     Prior,
     Finis,
     Scribe,
@@ -28,7 +30,7 @@ pub(crate) enum TokenKind {
     GreaterThanOrEqual,
     LessThan,
     LessThanOrEqual,
-    NotEqual,
+    Inaequalis,
     Aequalis,
     Identifier(String),
     Number(f64),
@@ -94,6 +96,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
 
             let kind = match word.as_str() {
                 "repete" => TokenKind::Repete,
+                "adde" => TokenKind::Adde,
                 "praeteri" => TokenKind::Praeteri,
                 "exi" => TokenKind::Exi,
                 "per" => TokenKind::Per,
@@ -101,6 +104,7 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "usque" => TokenKind::Usque,
                 "ad" => TokenKind::Ad,
                 "Pars" => TokenKind::Pars,
+                "Index" => TokenKind::Index,
                 "prior" => TokenKind::Prior,
                 "finis" => TokenKind::Finis,
                 "scribe" => TokenKind::Scribe,
@@ -119,8 +123,10 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 ">=" => TokenKind::GreaterThanOrEqual,
                 "<" => TokenKind::LessThan,
                 "<=" => TokenKind::LessThanOrEqual,
-                "!=" => TokenKind::NotEqual,
+                "==" => TokenKind::Aequalis,
+                "!=" => TokenKind::Inaequalis,
                 "aequalis" => TokenKind::Aequalis,
+                "inaequalis" => TokenKind::Inaequalis,
                 _ => classify_word(word, line_number)?,
             };
 

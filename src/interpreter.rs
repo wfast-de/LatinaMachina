@@ -9,7 +9,14 @@ pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> 
     let mut output = String::new();
     let mut data = Environment::new();
     let mut loop_values = Vec::new();
-    let control = execute(program, &mut output, &mut data, &mut loop_values)?;
+    let mut collection_indices = Vec::new();
+    let control = execute(
+        program,
+        &mut output,
+        &mut data,
+        &mut loop_values,
+        &mut collection_indices,
+    )?;
     debug_assert_eq!(control, LoopControl::None);
     Ok(output)
 }
@@ -34,6 +41,13 @@ impl Environment {
 
     fn get(&self, name: &str) -> Option<&Value> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
+        self.scopes
+            .iter_mut()
+            .rev()
+            .find_map(|scope| scope.get_mut(name))
     }
 
     fn declare(&mut self, name: String, value: Value) -> bool {
@@ -65,6 +79,7 @@ fn execute(
     output: &mut String,
     data: &mut Environment,
     loop_values: &mut Vec<Value>,
+    collection_indices: &mut Vec<usize>,
 ) -> Result<LoopControl, LanguageError> {
     for statement in statements {
         match statement {
@@ -82,6 +97,9 @@ fn execute(
                     ScribeArgument::Pars(reference) => {
                         Some(loop_value(loop_values, *reference, *line)?)
                     }
+                    ScribeArgument::Index(reference) => {
+                        Some(collection_index(collection_indices, *reference, *line)?)
+                    }
                 };
 
                 if let Some(value) = value {
@@ -92,7 +110,7 @@ fn execute(
             Statement::Repeat { count, body } => {
                 for _ in 0..*count {
                     data.push_scope();
-                    let result = execute(body, output, data, loop_values);
+                    let result = execute(body, output, data, loop_values, collection_indices);
                     data.pop_scope();
                     match result? {
                         LoopControl::None => {}
@@ -113,8 +131,9 @@ fn execute(
                 body,
                 line,
             } => {
-                let start = evaluate_expression(start, data, loop_values, *line)?;
-                let end = evaluate_expression(end, data, loop_values, *line)?;
+                let start =
+                    evaluate_expression(start, data, loop_values, collection_indices, *line)?;
+                let end = evaluate_expression(end, data, loop_values, collection_indices, *line)?;
                 let Value::Numerus(start) = start else {
                     return Err(range_type_error(*line, "initialis", start.data_type()));
                 };
@@ -126,7 +145,7 @@ fn execute(
                 while current <= end {
                     data.push_scope();
                     loop_values.push(Value::Numerus(current));
-                    let result = execute(body, output, data, loop_values);
+                    let result = execute(body, output, data, loop_values, collection_indices);
                     loop_values.pop();
                     data.pop_scope();
                     match result? {
@@ -152,7 +171,8 @@ fn execute(
                 body,
                 line,
             } => {
-                let collection = evaluate_expression(collection, data, loop_values, *line)?;
+                let collection =
+                    evaluate_expression(collection, data, loop_values, collection_indices, *line)?;
                 let Value::Collection(elements) = collection else {
                     return Err(LanguageError::new(
                         *line,
@@ -163,10 +183,12 @@ fn execute(
                     ));
                 };
 
-                for element in elements {
+                for (index, element) in elements.into_iter().enumerate() {
                     data.push_scope();
                     loop_values.push(element);
-                    let result = execute(body, output, data, loop_values);
+                    collection_indices.push(index);
+                    let result = execute(body, output, data, loop_values, collection_indices);
+                    collection_indices.pop();
                     loop_values.pop();
                     data.pop_scope();
                     match result? {
@@ -182,6 +204,28 @@ fn execute(
                     }
                 }
             }
+            Statement::Add {
+                value,
+                collection,
+                line,
+            } => {
+                let value =
+                    evaluate_expression(value, data, loop_values, collection_indices, *line)?;
+                let target = data
+                    .get_mut(collection)
+                    .ok_or_else(|| undeclared_reference(*line, collection))?;
+                let actual_type = target.data_type();
+                let Value::Collection(elements) = target else {
+                    return Err(LanguageError::new(
+                        *line,
+                        format!(
+                            "adde collectionem requirit, sed {collection} generis '{}' est",
+                            actual_type.name()
+                        ),
+                    ));
+                };
+                elements.push(value);
+            }
             Statement::Praeteri(target) => {
                 return Ok(LoopControl::Continue(loop_target_distance(*target)));
             }
@@ -194,7 +238,8 @@ fn execute(
                 expected_type,
                 line,
             } => {
-                let value = evaluate_expression(initializer, data, loop_values, *line)?;
+                let value =
+                    evaluate_expression(initializer, data, loop_values, collection_indices, *line)?;
                 if let Some(expected_type) = expected_type
                     && *expected_type != value.data_type()
                 {
@@ -219,8 +264,15 @@ fn execute(
             } => {
                 let mut branch_executed = false;
                 for branch in branches {
-                    if evaluate_condition(&branch.condition, data, loop_values, branch.line)? {
-                        let control = execute(&branch.body, output, data, loop_values)?;
+                    if evaluate_condition(
+                        &branch.condition,
+                        data,
+                        loop_values,
+                        collection_indices,
+                        branch.line,
+                    )? {
+                        let control =
+                            execute(&branch.body, output, data, loop_values, collection_indices)?;
                         if control != LoopControl::None {
                             return Ok(control);
                         }
@@ -230,7 +282,7 @@ fn execute(
                 }
 
                 if !branch_executed && let Some(body) = otherwise {
-                    let control = execute(body, output, data, loop_values)?;
+                    let control = execute(body, output, data, loop_values, collection_indices)?;
                     if control != LoopControl::None {
                         return Ok(control);
                     }
@@ -246,9 +298,10 @@ fn evaluate_condition(
     expression: &Expression,
     data: &Environment,
     loop_values: &[Value],
+    collection_indices: &[usize],
     line: usize,
 ) -> Result<bool, LanguageError> {
-    let value = evaluate_expression(expression, data, loop_values, line)?;
+    let value = evaluate_expression(expression, data, loop_values, collection_indices, line)?;
     match value {
         Value::Veritas(value) => Ok(value),
         other => Err(LanguageError::new(
@@ -265,6 +318,7 @@ fn evaluate_expression(
     expression: &Expression,
     data: &Environment,
     loop_values: &[Value],
+    collection_indices: &[usize],
     line: usize,
 ) -> Result<Value, LanguageError> {
     match expression {
@@ -274,10 +328,17 @@ fn evaluate_expression(
             .cloned()
             .ok_or_else(|| undeclared_reference(line, name)),
         Expression::Pars(reference) => loop_value(loop_values, *reference, line),
+        Expression::Index(reference) => collection_index(collection_indices, *reference, line),
         Expression::Collection(elements) => {
             let mut values = Vec::with_capacity(elements.len());
             for element in elements {
-                values.push(evaluate_expression(element, data, loop_values, line)?);
+                values.push(evaluate_expression(
+                    element,
+                    data,
+                    loop_values,
+                    collection_indices,
+                    line,
+                )?);
             }
             Ok(Value::Collection(values))
         }
@@ -286,8 +347,8 @@ fn evaluate_expression(
             operator,
             right,
         } => {
-            let left = evaluate_expression(left, data, loop_values, line)?;
-            let right = evaluate_expression(right, data, loop_values, line)?;
+            let left = evaluate_expression(left, data, loop_values, collection_indices, line)?;
+            let right = evaluate_expression(right, data, loop_values, collection_indices, line)?;
             let result = match operator {
                 ComparisonOperator::Equal => values_equal(&left, &right, *operator, line)?,
                 ComparisonOperator::NotEqual => !values_equal(&left, &right, *operator, line)?,
@@ -341,6 +402,31 @@ fn loop_value(
                         "Pars extra iterationem cum valore adhiberi non potest"
                     }
                     LoopReference::Prior => "Pars prior ansam superiorem cum valore requirit",
+                },
+            )
+        })
+}
+
+fn collection_index(
+    collection_indices: &[usize],
+    reference: LoopReference,
+    line: usize,
+) -> Result<Value, LanguageError> {
+    let position = match reference {
+        LoopReference::Current => collection_indices.len().checked_sub(1),
+        LoopReference::Prior => collection_indices.len().checked_sub(2),
+    };
+    position
+        .and_then(|position| collection_indices.get(position))
+        .map(|index| Value::Numerus(*index as f64))
+        .ok_or_else(|| {
+            LanguageError::new(
+                line,
+                match reference {
+                    LoopReference::Current => {
+                        "Index extra iterationem collectionis adhiberi non potest"
+                    }
+                    LoopReference::Prior => "Index prior ansam collectionis superiorem requirit",
                 },
             )
         })
@@ -411,7 +497,7 @@ fn comparison_symbol(operator: ComparisonOperator) -> &'static str {
         ComparisonOperator::GreaterThanOrEqual => ">=",
         ComparisonOperator::LessThan => "<",
         ComparisonOperator::LessThanOrEqual => "<=",
-        ComparisonOperator::NotEqual => "!=",
+        ComparisonOperator::NotEqual => "inaequalis",
         ComparisonOperator::Equal => "aequalis",
     }
 }

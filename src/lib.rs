@@ -165,10 +165,14 @@ finis"#;
             ("2 < 1", false),
             ("2 <= 2", true),
             ("2 <= 1", false),
+            ("2 inaequalis 1", true),
+            ("2 inaequalis 2", false),
             ("2 != 1", true),
             ("2 != 2", false),
             ("2 aequalis 2", true),
             ("2 aequalis 1", false),
+            ("2 == 2", true),
+            ("2 == 1", false),
         ];
 
         for (comparison, expected) in cases {
@@ -199,7 +203,7 @@ finis
 si Vacuum aequalis nihil
     scribe "nihil"
 finis
-si Nomen != "Julia"
+si Nomen inaequalis "Julia"
     scribe "inaequalis"
 finis"#;
 
@@ -218,13 +222,15 @@ finis"#)
     }
 
     #[test]
-    fn duplex_signum_aequalitatis_non_permittitur() {
-        let error = run(r#"si 1 == 1
-    scribe "Numquam"
-finis"#)
-        .unwrap_err();
-        assert!(error.message.contains("=="));
-        assert!(error.message.contains("Verbum reservatum ignotum"));
+    fn signa_aequalitatis_et_inaequalitatis_permittuntur() {
+        let source = r#"si 1 == 1
+    scribe "aequalis"
+finis
+si 1 != 2
+    scribe "inaequalis"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "aequalis\ninaequalis\n");
     }
 
     #[test]
@@ -553,6 +559,30 @@ finis"#;
     }
 
     #[test]
+    fn index_collectionis_a_zero_incipit_et_numerus_est() {
+        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+
+repete per Nomina
+    CurrentIndex numerus est Index
+    scribe CurrentIndex
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "0\nMarcus\n1\nJulia\n2\nAnna\n");
+    }
+
+    #[test]
+    fn index_in_condicione_adhiberi_potest() {
+        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+
+repete per Nomina
+    si Index == 1
+        scribe Pars
+    finis
+finis"#;
+        assert_eq!(run(source).unwrap(), "Julia\n");
+    }
+
+    #[test]
     fn elementa_collectionis_possunt_esse_referentiae() {
         let source = r#"Primus est 10
 Secundus est 20
@@ -575,6 +605,73 @@ finis"#;
     }
 
     #[test]
+    fn adde_valores_ad_collectionem_vacuam_appendit() {
+        let source = r#"Collecta sunt
+Nomen est "Marcus"
+
+adde 10 ad Collecta
+adde Nomen ad Collecta
+adde verum ad Collecta
+adde nihil ad Collecta
+
+repete per Collecta
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
+    }
+
+    #[test]
+    fn adde_pars_et_index_in_collectionibus_colligit() {
+        let source = r#"Fontes sunt 10 20 30
+Valores sunt
+Indices sunt
+
+repete per Fontes
+    adde Pars ad Valores
+    adde Index ad Indices
+finis
+
+repete per Valores
+    scribe Pars
+finis
+repete per Indices
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "10\n20\n30\n0\n1\n2\n");
+    }
+
+    #[test]
+    fn adde_copiam_collectionis_non_mutat() {
+        let source = r#"Originalia sunt 1
+Copia est Originalia
+
+adde 2 ad Originalia
+
+repete per Copia
+    scribe Pars
+finis"#;
+        assert_eq!(run(source).unwrap(), "1\n");
+    }
+
+    #[test]
+    fn adde_syntaxim_et_collectionem_validam_requirit() {
+        let missing_ad = run("Numeri sunt\nadde 1 Numeri").unwrap_err();
+        assert!(missing_ad.message.contains("adde"));
+        assert!(missing_ad.message.contains("ad"));
+
+        let missing_collection = run("adde 1 ad").unwrap_err();
+        assert!(missing_collection.message.contains("nomen collectionis"));
+
+        let unknown = run("adde 1 ad Ignota").unwrap_err();
+        assert!(unknown.message.contains("Ignota"));
+        assert!(unknown.message.contains("non declarata"));
+
+        let not_collection = run("Aetas est 20\nadde 1 ad Aetas").unwrap_err();
+        assert!(not_collection.message.contains("collectionem"));
+        assert!(not_collection.message.contains("numerus"));
+    }
+
+    #[test]
     fn pars_prior_in_collectionibus_ad_ansam_superiorem_refert() {
         let source = r#"Numeri sunt 1 2
 Nomina sunt "A" "B"
@@ -586,6 +683,46 @@ repete per Numeri
     finis
 finis"#;
         assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");
+    }
+
+    #[test]
+    fn index_prior_ad_collectionem_superiorem_refert() {
+        let source = r#"Numeri sunt 10 20
+Nomina sunt "A" "B"
+
+repete per Numeri
+    repete per Nomina
+        scribe Index prior
+        scribe Index
+    finis
+finis"#;
+        assert_eq!(run(source).unwrap(), "0\n0\n0\n1\n1\n0\n1\n1\n");
+    }
+
+    #[test]
+    fn index_reservatus_et_solo_in_collectionibus_adest() {
+        let declaration = run("Index est 1").unwrap_err();
+        assert!(declaration.message.contains("Index"));
+        assert!(declaration.message.contains("legi tantum"));
+
+        let outside = run("scribe Index").unwrap_err();
+        assert!(outside.message.contains("Index"));
+        assert!(outside.message.contains("extra iterationem collectionis"));
+
+        let range = run(r#"repete ab 0 usque ad 1
+    scribe Index
+finis"#)
+        .unwrap_err();
+        assert!(range.message.contains("Index"));
+        assert!(range.message.contains("extra iterationem collectionis"));
+
+        let missing_prior = run(r#"Numeri sunt 1
+repete per Numeri
+    scribe Index prior
+finis"#)
+        .unwrap_err();
+        assert!(missing_prior.message.contains("Index prior"));
+        assert!(missing_prior.message.contains("superiorem"));
     }
 
     #[test]

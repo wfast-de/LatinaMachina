@@ -4,6 +4,7 @@ Empty sunt
 
 scribe "=== Number collection ==="
 repete per Numbers
+    scribe Index
     scribe Pars
 finis
 
@@ -17,10 +18,23 @@ repete per Empty
     scribe "This line is never printed"
 finis
 
+scribe "=== Build a collection with adde ==="
+Selected sunt
+repete per Numbers
+    si Pars >= 20
+        adde Pars ad Selected
+    finis
+finis
+repete per Selected
+    scribe Pars
+finis
+
 scribe "=== Nested collections ==="
 repete per Numbers
     repete per Names
+        scribe Index prior
         scribe Pars prior
+        scribe Index
         scribe Pars
     finis
 finis
