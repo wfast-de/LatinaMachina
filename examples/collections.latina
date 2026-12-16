@@ -1,6 +1,6 @@
-Numbers sunt 10 20 30
-Names sunt "Marcus" "Julia" "Anna"
-Empty sunt
+Numbers sint 10 20 30
+Names sint "Marcus" "Julia" "Anna"
+Empty sint
 
 scribe "=== Number collection ==="
 repete per Numbers
@@ -19,7 +19,7 @@ repete per Empty
 finis
 
 scribe "=== Build a collection with adde ==="
-Selected sunt
+Selected sint
 repete per Numbers
     si Pars >= 20
         adde Pars ad Selected

@@ -56,6 +56,13 @@ pub enum ComparisonOperator {
     In,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogicalOperator {
+    And,
+    Or,
+    Xor,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expression {
     Literal(Value),
@@ -68,6 +75,12 @@ pub enum Expression {
         operator: ComparisonOperator,
         right: Box<Expression>,
     },
+    Logical {
+        left: Box<Expression>,
+        operator: LogicalOperator,
+        right: Box<Expression>,
+    },
+    Not(Box<Expression>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +100,12 @@ pub enum LoopReference {
 pub enum LoopTarget {
     Current,
     Prior,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrammaticalNumber {
+    Singular,
+    Plural,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +148,12 @@ pub enum Statement {
         name: String,
         initializer: Expression,
         expected_type: Option<DataType>,
+        line: usize,
+    },
+    Assignment {
+        name: String,
+        value: Expression,
+        number: GrammaticalNumber,
         line: usize,
     },
     Conditional {
@@ -563,7 +588,75 @@ impl Parser {
         keyword_line: usize,
         keyword: &str,
     ) -> Result<Expression, LanguageError> {
-        let left = self.parse_expression_operand(keyword_line, keyword)?;
+        self.parse_logical_or(keyword_line, keyword)
+    }
+
+    fn parse_logical_or(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let mut expression = self.parse_logical_xor(keyword_line, keyword)?;
+
+        while matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Vel)) {
+            self.advance();
+            let right = self.parse_logical_xor(keyword_line, "vel")?;
+            expression = Expression::Logical {
+                left: Box::new(expression),
+                operator: LogicalOperator::Or,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
+    fn parse_logical_xor(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let mut expression = self.parse_logical_and(keyword_line, keyword)?;
+
+        while matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Aut)) {
+            self.advance();
+            let right = self.parse_logical_and(keyword_line, "aut")?;
+            expression = Expression::Logical {
+                left: Box::new(expression),
+                operator: LogicalOperator::Xor,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
+    fn parse_logical_and(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let mut expression = self.parse_comparison(keyword_line, keyword)?;
+
+        while matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Et)) {
+            self.advance();
+            let right = self.parse_comparison(keyword_line, "et")?;
+            expression = Expression::Logical {
+                left: Box::new(expression),
+                operator: LogicalOperator::And,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
+    fn parse_comparison(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let left = self.parse_logical_not(keyword_line, keyword)?;
 
         let operator = match self.peek().map(|token| &token.kind) {
             Some(TokenKind::GreaterThan) => Some(ComparisonOperator::GreaterThan),
@@ -581,12 +674,27 @@ impl Parser {
         };
 
         self.advance();
-        let right = self.parse_expression_operand(keyword_line, keyword)?;
+        let right = self.parse_logical_not(keyword_line, keyword)?;
         Ok(Expression::Comparison {
             left: Box::new(left),
             operator,
             right: Box::new(right),
         })
+    }
+
+    fn parse_logical_not(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Non)) {
+            self.advance();
+            return Ok(Expression::Not(Box::new(
+                self.parse_logical_not(keyword_line, "non")?,
+            )));
+        }
+
+        self.parse_expression_operand(keyword_line, keyword)
     }
 
     fn parse_expression_operand(
@@ -623,16 +731,40 @@ impl Parser {
             unreachable!("parse_declaration tantum nominibus vocatur");
         };
 
-        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Sunt)) {
+        if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Sint)) {
             self.advance();
             return self.parse_collection_declaration(name, name_token.line);
         }
 
         let explicit_type = match self.advance_option() {
             Some(Token {
-                kind: TokenKind::Est,
+                kind: TokenKind::Sit,
                 ..
             }) => None,
+            Some(Token {
+                kind: TokenKind::Fit,
+                ..
+            }) => {
+                let value = self.parse_expression_operand(name_token.line, "fit")?;
+                return Ok(Statement::Assignment {
+                    name,
+                    value,
+                    number: GrammaticalNumber::Singular,
+                    line: name_token.line,
+                });
+            }
+            Some(Token {
+                kind: TokenKind::Fiunt,
+                ..
+            }) => {
+                let value = self.parse_collection_initializer(&name, name_token.line)?;
+                return Ok(Statement::Assignment {
+                    name,
+                    value,
+                    number: GrammaticalNumber::Plural,
+                    line: name_token.line,
+                });
+            }
             Some(Token {
                 kind: TokenKind::Numerus,
                 line,
@@ -653,20 +785,20 @@ impl Parser {
                 return Err(LanguageError::new(
                     token.line,
                     format!(
-                        "Declaratio {name} verbum 'est' aut adnotationem generis explicitam exspectat"
+                        "Declaratio {name} verbum 'sit' aut adnotationem generis explicitam exspectat"
                     ),
                 ));
             }
             None => {
                 return Err(LanguageError::new(
                     name_token.line,
-                    format!("Declaratio {name} verbum 'est' aut adnotationem generis exspectat"),
+                    format!("Declaratio {name} verbum 'sit' aut adnotationem generis exspectat"),
                 ));
             }
         };
 
         if explicit_type.is_some() {
-            self.expect_est(&name)?;
+            self.expect_declaration_verb(&name)?;
         }
 
         let initializer_token = self.advance_option().ok_or_else(|| {
@@ -734,6 +866,21 @@ impl Parser {
         name: String,
         line: usize,
     ) -> Result<Statement, LanguageError> {
+        let initializer = self.parse_collection_initializer(&name, line)?;
+
+        Ok(Statement::Declaration {
+            name,
+            initializer,
+            expected_type: None,
+            line,
+        })
+    }
+
+    fn parse_collection_initializer(
+        &mut self,
+        name: &str,
+        line: usize,
+    ) -> Result<Expression, LanguageError> {
         let mut elements = Vec::new();
 
         while self.peek().is_some_and(|token| token.line == line) {
@@ -757,12 +904,7 @@ impl Parser {
             elements.push(element);
         }
 
-        Ok(Statement::Declaration {
-            name,
-            initializer: Expression::Collection(elements),
-            expected_type: None,
-            line,
-        })
+        Ok(Expression::Collection(elements))
     }
 
     fn expect_usque(&mut self, line: usize) -> Result<(), LanguageError> {
@@ -799,19 +941,19 @@ impl Parser {
         }
     }
 
-    fn expect_est(&mut self, name: &str) -> Result<(), LanguageError> {
+    fn expect_declaration_verb(&mut self, name: &str) -> Result<(), LanguageError> {
         match self.advance_option() {
             Some(Token {
-                kind: TokenKind::Est,
+                kind: TokenKind::Sit,
                 ..
             }) => Ok(()),
             Some(token) => Err(LanguageError::new(
                 token.line,
-                format!("Declaratio {name} verbum 'est' statim ante valorem exspectat"),
+                format!("Declaratio {name} verbum 'sit' statim ante valorem exspectat"),
             )),
             None => Err(LanguageError::new(
                 self.tokens.last().map_or(1, |token| token.line),
-                format!("Declaratio {name} verbum 'est' statim ante valorem exspectat"),
+                format!("Declaratio {name} verbum 'sit' statim ante valorem exspectat"),
             )),
         }
     }

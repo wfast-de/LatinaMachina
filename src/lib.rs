@@ -7,8 +7,8 @@ use std::fmt;
 use interpreter::interpret;
 use parser::parse;
 pub use parser::{
-    ComparisonOperator, ConditionalBranch, DataType, Expression, LoopReference, LoopTarget,
-    ScribeArgument, Statement, Value,
+    ComparisonOperator, ConditionalBranch, DataType, Expression, GrammaticalNumber,
+    LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement, Value,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,11 +51,11 @@ mod tests {
 
     #[test]
     fn scribe_gibt_deklarierte_datenreferenzen_aus() {
-        let source = r#"Alter est 40
-Name est "Markus"
-Aktiv est verum
-Inaktiv est falsum
-OhneWert est nihil
+        let source = r#"Alter sit 40
+Name sit "Markus"
+Aktiv sit verum
+Inaktiv sit falsum
+OhneWert sit nihil
 
 scribe Alter
 scribe Name
@@ -74,6 +74,100 @@ scribe OhneWert"#;
     }
 
     #[test]
+    fn sit_declarat_datum_cum_genere_inferendo_aut_explicito() {
+        let source = r#"Aetas sit 40
+Nomen textus sit "Marcus"
+Activus veritas sit verum
+
+scribe Aetas
+scribe Nomen
+scribe Activus"#;
+
+        assert_eq!(run(source).unwrap(), "40\nMarcus\nverum\n");
+    }
+
+    #[test]
+    fn est_et_sunt_ut_verba_obsoleta_reiciuntur() {
+        for (source, obsolete) in [("Aetas est 40", "est"), ("Numeri sunt 1 2", "sunt")] {
+            let error = run(source).unwrap_err();
+            assert!(error.message.contains("Verbum reservatum ignotum"));
+            assert!(error.message.contains(obsolete));
+        }
+    }
+
+    #[test]
+    fn fit_valorem_exsistentem_mutat() {
+        let source = r#"Aetas sit 40
+Nomen sit "Marcus"
+AlterNomen sit "Julia"
+
+Aetas fit 41
+Nomen fit AlterNomen
+
+scribe Aetas
+scribe Nomen"#;
+
+        assert_eq!(run(source).unwrap(), "41\nJulia\n");
+    }
+
+    #[test]
+    fn fit_datum_declaratum_et_genus_idem_requirit() {
+        let unknown = run("Ignota fit 1").unwrap_err();
+        assert!(unknown.message.contains("Ignota"));
+        assert!(unknown.message.contains("non declarata"));
+
+        let conflict = run("Aetas sit 40\nAetas fit \"quadraginta\"").unwrap_err();
+        assert!(conflict.message.contains("Conflictus generis"));
+        assert!(conflict.message.contains("numerus"));
+        assert!(conflict.message.contains("textus"));
+    }
+
+    #[test]
+    fn fit_in_ambitu_valorem_proximum_mutat() {
+        let source = r#"Nomen sit "exterius"
+
+repete 1
+    Nomen sit "interius"
+    Nomen fit "mutatum"
+    scribe Nomen
+finis
+
+scribe Nomen"#;
+
+        assert_eq!(run(source).unwrap(), "mutatum\nexterius\n");
+    }
+
+    #[test]
+    fn sint_collectionem_declarat_et_fiunt_totam_mutat() {
+        let source = r#"Numeri sint 1 2 3
+Numeri fiunt 10 20
+
+repete per Numeri
+    scribe Pars
+finis
+
+Numeri fiunt
+repete per Numeri
+    scribe "Numquam"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "10\n20\n");
+    }
+
+    #[test]
+    fn fit_et_fiunt_numerum_grammaticalem_servant() {
+        let singular_for_collection = run("Numeri sint 1 2\nNumeri fit Numeri").unwrap_err();
+        assert!(singular_for_collection.message.contains("fit"));
+        assert!(singular_for_collection.message.contains("fiunt"));
+        assert!(singular_for_collection.message.contains("singulare"));
+
+        let plural_for_singular = run("Aetas sit 40\nAetas fiunt 41 42").unwrap_err();
+        assert!(plural_for_singular.message.contains("fiunt"));
+        assert!(plural_for_singular.message.contains("fit"));
+        assert!(plural_for_singular.message.contains("collectionem"));
+    }
+
+    #[test]
     fn repete_wiederholt_einen_block() {
         let source = "repete 3\n    scribe \"Salve\"\nfinis";
         assert_eq!(run(source).unwrap(), "Salve\nSalve\nSalve\n");
@@ -81,7 +175,7 @@ scribe OhneWert"#;
 
     #[test]
     fn si_fuehrt_einen_zutreffenden_zweig_aus() {
-        let source = r#"Aetas est 20
+        let source = r#"Aetas sit 20
 
 si Aetas > 18
     scribe "Adultus"
@@ -94,7 +188,7 @@ finis"#;
     fn sin_und_alioquin_werden_von_oben_nach_unten_geprueft() {
         let program = |age| {
             format!(
-                r#"Aetas est {age}
+                r#"Aetas sit {age}
 
 si Aetas >= 18
     scribe "Adultus"
@@ -116,8 +210,8 @@ finis"#
 
     #[test]
     fn conditiones_possunt_esse_nested() {
-        let source = r#"Aetas est 25
-Activus est verum
+        let source = r#"Aetas sit 25
+Activus sit verum
 
 si Aetas >= 18
     si Activus
@@ -134,7 +228,7 @@ finis"#;
 
     #[test]
     fn conditio_debet_esse_veritas() {
-        let source = r#"Aetas est 20
+        let source = r#"Aetas sit 20
 si Aetas
     scribe "Numquam"
 finis"#;
@@ -145,7 +239,7 @@ finis"#;
 
     #[test]
     fn comparationes_requirunt_numeros() {
-        let source = r#"Nomen est "Marcus"
+        let source = r#"Nomen sit "Marcus"
 si Nomen > 1
     scribe "Numquam"
 finis"#;
@@ -189,10 +283,118 @@ finis"#
     }
 
     #[test]
+    fn omnes_operatores_logici_operantur() {
+        let cases = [
+            ("verum et verum", true),
+            ("verum et falsum", false),
+            ("falsum et verum", false),
+            ("falsum et falsum", false),
+            ("verum vel verum", true),
+            ("verum vel falsum", true),
+            ("falsum vel verum", true),
+            ("falsum vel falsum", false),
+            ("verum aut verum", false),
+            ("verum aut falsum", true),
+            ("falsum aut verum", true),
+            ("falsum aut falsum", false),
+            ("non verum", false),
+            ("non falsum", true),
+            ("non non verum", true),
+        ];
+
+        for (condition, expected) in cases {
+            let source = format!(
+                r#"si {condition}
+    scribe "verum"
+alioquin
+    scribe "falsum"
+finis"#
+            );
+            let expected_output = if expected { "verum\n" } else { "falsum\n" };
+            assert_eq!(run(&source).unwrap(), expected_output, "{condition}");
+        }
+    }
+
+    #[test]
+    fn operadores_logici_comparationes_componunt() {
+        let source = r#"Aetas sit 20
+Activus sit verum
+Administrator sit falsum
+Moderator sit verum
+Gesperrt sit falsum
+
+si Aetas >= 18 et Activus
+    scribe "et"
+finis
+si Administrator vel Moderator
+    scribe "vel"
+finis
+si Administrator aut Moderator
+    scribe "aut"
+finis
+si non Gesperrt
+    scribe "non"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "et\nvel\naut\nnon\n");
+    }
+
+    #[test]
+    fn prioritas_operatorum_logicorum_definita_est() {
+        let source = r#"si verum aut verum et falsum
+    scribe "et ante aut"
+finis
+si falsum aut verum vel verum aut verum
+    scribe "aut ante vel"
+finis
+si non falsum et verum
+    scribe "non ante et"
+finis"#;
+
+        assert_eq!(
+            run(source).unwrap(),
+            "et ante aut\naut ante vel\nnon ante et\n"
+        );
+    }
+
+    #[test]
+    fn et_et_vel_partem_dextram_breviter_circumeunt() {
+        let source = r#"si falsum et Ignota
+    scribe "Numquam"
+finis
+si verum vel Ignota
+    scribe "breviter"
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "breviter\n");
+
+        let error = run("si verum aut Ignota\nfinis").unwrap_err();
+        assert!(error.message.contains("Ignota"));
+        assert!(error.message.contains("non declarata"));
+    }
+
+    #[test]
+    fn operatores_logici_veritatem_requirunt() {
+        for (condition, operator, actual_type) in [
+            ("1 et verum", "et", "numerus"),
+            ("falsum vel 1", "vel", "numerus"),
+            ("verum aut 1", "aut", "numerus"),
+            ("non 1", "non", "numerus"),
+        ] {
+            let source = format!("si {condition}\nfinis");
+            let error = run(&source).unwrap_err();
+            assert!(error.message.contains("Operatio logica"), "{condition}");
+            assert!(error.message.contains(operator), "{condition}");
+            assert!(error.message.contains(actual_type), "{condition}");
+            assert!(error.message.contains("veritas"), "{condition}");
+        }
+    }
+
+    #[test]
     fn aequalis_et_inaequalitas_omnes_valores_eiusdem_generis_comparant() {
-        let source = r#"Nomen est "Marcus"
-Activus est verum
-Vacuum est nihil
+        let source = r#"Nomen sit "Marcus"
+Activus sit verum
+Vacuum sit nihil
 
 si Nomen aequalis "Marcus"
     scribe "textus"
@@ -287,11 +489,11 @@ finis"#;
 
     #[test]
     fn repete_per_intervallum_terminos_dynamicos_semel_aestimat() {
-        let source = r#"Initium est 2
-Terminus est 5
+        let source = r#"Initium sit 2
+Terminus sit 5
 
 repete ab Initium usque ad Terminus
-    Terminus est 100
+    Terminus sit 100
     scribe Pars
 finis"#;
         assert_eq!(run(source).unwrap(), "2\n3\n4\n5\n");
@@ -364,7 +566,7 @@ finis"#;
 
     #[test]
     fn praeteri_et_exi_in_collectione_operantur() {
-        let source = r#"Numeri sunt 1 2 3 4
+        let source = r#"Numeri sint 1 2 3 4
 
 repete per Numeri
     si Pars aequalis 2
@@ -459,7 +661,7 @@ finis"#)
 
     #[test]
     fn termini_intervalli_debent_esse_numeri() {
-        let invalid_start = run(r#"Initium est "zero"
+        let invalid_start = run(r#"Initium sit "zero"
 repete ab Initium usque ad 2
     scribe Pars
 finis"#)
@@ -468,7 +670,7 @@ finis"#)
         assert!(invalid_start.message.contains("numerus"));
         assert!(invalid_start.message.contains("textus"));
 
-        let invalid_end = run(r#"Terminus est falsum
+        let invalid_end = run(r#"Terminus sit falsum
 repete ab 0 usque ad Terminus
     scribe Pars
 finis"#)
@@ -483,7 +685,7 @@ finis"#)
         assert!(outside.message.contains("Pars"));
         assert!(outside.message.contains("extra iterationem"));
 
-        let assignment = run("Pars est 3").unwrap_err();
+        let assignment = run("Pars sit 3").unwrap_err();
         assert!(assignment.message.contains("Pars"));
         assert!(assignment.message.contains("legi tantum"));
 
@@ -508,12 +710,12 @@ finis"#)
 
     #[test]
     fn omnia_nomina_pars_reservata_sunt() {
-        let pars = run("Pars est 1").unwrap_err();
+        let pars = run("Pars sit 1").unwrap_err();
         assert!(pars.message.contains("Pars"));
         assert!(pars.message.contains("legi tantum"));
 
         for old_name in ["Pars-I", "Pars-II", "Pars-III", "Pars-IV"] {
-            let source = format!("{old_name} est 1");
+            let source = format!("{old_name} sit 1");
             let error = run(&source).unwrap_err();
             assert!(error.message.contains("Vetus nomen ansae"));
             assert!(error.message.contains(old_name));
@@ -539,8 +741,8 @@ finis"#)
     }
 
     #[test]
-    fn sunt_creat_collectionem_et_repete_per_servat_ordinem() {
-        let source = r#"Numeri sunt 10 20 30
+    fn sint_creat_collectionem_et_repete_per_servat_ordinem() {
+        let source = r#"Numeri sint 10 20 30
 
 repete per Numeri
     scribe Pars
@@ -550,7 +752,7 @@ finis"#;
 
     #[test]
     fn repete_per_collectionem_textuum_percurrit() {
-        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+        let source = r#"Nomina sint "Marcus" "Julia" "Anna"
 
 repete per Nomina
     scribe Pars
@@ -560,10 +762,10 @@ finis"#;
 
     #[test]
     fn index_collectionis_a_zero_incipit_et_numerus_est() {
-        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+        let source = r#"Nomina sint "Marcus" "Julia" "Anna"
 
 repete per Nomina
-    CurrentIndex numerus est Index
+    CurrentIndex numerus sit Index
     scribe CurrentIndex
     scribe Pars
 finis"#;
@@ -572,7 +774,7 @@ finis"#;
 
     #[test]
     fn index_in_condicione_adhiberi_potest() {
-        let source = r#"Nomina sunt "Marcus" "Julia" "Anna"
+        let source = r#"Nomina sint "Marcus" "Julia" "Anna"
 
 repete per Nomina
     si Index == 1
@@ -584,9 +786,9 @@ finis"#;
 
     #[test]
     fn elementa_collectionis_possunt_esse_referentiae() {
-        let source = r#"Primus est 10
-Secundus est 20
-Numeri sunt Primus Secundus 30
+        let source = r#"Primus sit 10
+Secundus sit 20
+Numeri sint Primus Secundus 30
 
 repete per Numeri
     scribe Pars
@@ -596,7 +798,7 @@ finis"#;
 
     #[test]
     fn collectio_vacua_nullam_iterationem_facit() {
-        let source = r#"Vacua sunt
+        let source = r#"Vacua sint
 
 repete per Vacua
     scribe "Numquam"
@@ -606,8 +808,8 @@ finis"#;
 
     #[test]
     fn adde_valores_ad_collectionem_vacuam_appendit() {
-        let source = r#"Collecta sunt
-Nomen est "Marcus"
+        let source = r#"Collecta sint
+Nomen sit "Marcus"
 
 adde 10 ad Collecta
 adde Nomen ad Collecta
@@ -622,9 +824,9 @@ finis"#;
 
     #[test]
     fn adde_pars_et_index_in_collectionibus_colligit() {
-        let source = r#"Fontes sunt 10 20 30
-Valores sunt
-Indices sunt
+        let source = r#"Fontes sint 10 20 30
+Valores sint
+Indices sint
 
 repete per Fontes
     adde Pars ad Valores
@@ -642,8 +844,8 @@ finis"#;
 
     #[test]
     fn adde_copiam_collectionis_non_mutat() {
-        let source = r#"Originalia sunt 1
-Copia est Originalia
+        let source = r#"Originalia sint 1
+Copia sit Originalia
 
 adde 2 ad Originalia
 
@@ -655,7 +857,7 @@ finis"#;
 
     #[test]
     fn adde_syntaxim_et_collectionem_validam_requirit() {
-        let missing_ad = run("Numeri sunt\nadde 1 Numeri").unwrap_err();
+        let missing_ad = run("Numeri sint\nadde 1 Numeri").unwrap_err();
         assert!(missing_ad.message.contains("adde"));
         assert!(missing_ad.message.contains("ad"));
 
@@ -666,15 +868,15 @@ finis"#;
         assert!(unknown.message.contains("Ignota"));
         assert!(unknown.message.contains("non declarata"));
 
-        let not_collection = run("Aetas est 20\nadde 1 ad Aetas").unwrap_err();
+        let not_collection = run("Aetas sit 20\nadde 1 ad Aetas").unwrap_err();
         assert!(not_collection.message.contains("collectionem"));
         assert!(not_collection.message.contains("numerus"));
     }
 
     #[test]
     fn in_valores_primitivos_in_collectione_invenit() {
-        let source = r#"Mixta sunt 10 "Marcus" verum nihil
-Nomen est "Marcus"
+        let source = r#"Mixta sint 10 "Marcus" verum nihil
+Nomen sit "Marcus"
 
 si 10 in Mixta
     scribe "numerus"
@@ -693,8 +895,8 @@ finis"#;
 
     #[test]
     fn in_falsum_reddit_si_valor_abest_aut_collectio_vacua_est() {
-        let source = r#"Numeri sunt 10 20
-Vacua sunt
+        let source = r#"Numeri sint 10 20
+Vacua sint
 
 si 99 in Numeri
     scribe "Numquam"
@@ -711,7 +913,7 @@ finis"#;
 
     #[test]
     fn in_collectionem_ad_dextram_et_valorem_primitivum_requirit() {
-        let not_collection = run(r#"Aetas est 20
+        let not_collection = run(r#"Aetas sit 20
 si 20 in Aetas
     scribe "Numquam"
 finis"#)
@@ -720,8 +922,8 @@ finis"#)
         assert!(not_collection.message.contains("collectionem ad dextram"));
         assert!(not_collection.message.contains("numerus"));
 
-        let collection_on_left = run(r#"Interna sunt 1
-Externa sunt Interna
+        let collection_on_left = run(r#"Interna sint 1
+Externa sint Interna
 si Interna in Externa
     scribe "Numquam"
 finis"#)
@@ -732,8 +934,8 @@ finis"#)
 
     #[test]
     fn pars_prior_in_collectionibus_ad_ansam_superiorem_refert() {
-        let source = r#"Numeri sunt 1 2
-Nomina sunt "A" "B"
+        let source = r#"Numeri sint 1 2
+Nomina sint "A" "B"
 
 repete per Numeri
     repete per Nomina
@@ -746,8 +948,8 @@ finis"#;
 
     #[test]
     fn index_prior_ad_collectionem_superiorem_refert() {
-        let source = r#"Numeri sunt 10 20
-Nomina sunt "A" "B"
+        let source = r#"Numeri sint 10 20
+Nomina sint "A" "B"
 
 repete per Numeri
     repete per Nomina
@@ -760,7 +962,7 @@ finis"#;
 
     #[test]
     fn index_reservatus_et_solo_in_collectionibus_adest() {
-        let declaration = run("Index est 1").unwrap_err();
+        let declaration = run("Index sit 1").unwrap_err();
         assert!(declaration.message.contains("Index"));
         assert!(declaration.message.contains("legi tantum"));
 
@@ -775,7 +977,7 @@ finis"#)
         assert!(range.message.contains("Index"));
         assert!(range.message.contains("extra iterationem collectionis"));
 
-        let missing_prior = run(r#"Numeri sunt 1
+        let missing_prior = run(r#"Numeri sint 1
 repete per Numeri
     scribe Index prior
 finis"#)
@@ -786,7 +988,7 @@ finis"#)
 
     #[test]
     fn repete_per_valorem_non_iterabilem_reicit() {
-        let source = r#"Aetas est 20
+        let source = r#"Aetas sit 20
 
 repete per Aetas
     scribe Pars
@@ -798,7 +1000,7 @@ finis"#;
 
     #[test]
     fn syntax_collectionis_invalida_reicitur() {
-        let invalid_element = run("Numeri sunt 1 repete 2").unwrap_err();
+        let invalid_element = run("Numeri sint 1 repete 2").unwrap_err();
         assert!(invalid_element.message.contains("Valor collectionis"));
 
         let missing_collection = run("repete per").unwrap_err();
@@ -822,12 +1024,12 @@ scribe "Finis""#;
 
     #[test]
     fn deklarationen_leiten_alle_datentypen_automatisch_ab() {
-        let source = r#"Aetas est 40
-Temperatura est 36.5
-Nomen est "Marcus"
-Activus est verum
-Absens est falsum
-Vacuum est nihil"#;
+        let source = r#"Aetas sit 40
+Temperatura sit 36.5
+Nomen sit "Marcus"
+Activus sit verum
+Absens sit falsum
+Vacuum sit nihil"#;
 
         let program = parse(lex(source).unwrap()).unwrap();
         assert_eq!(
@@ -899,9 +1101,9 @@ Vacuum est nihil"#;
     #[test]
     fn explizite_typangaben_erzeugen_dieselbe_ast_repraesentation() {
         let declarations = [
-            ("Aetas est 40", "Aetas numerus est 40"),
-            ("Nomen est \"Marcus\"", "Nomen textus est \"Marcus\""),
-            ("Activus est verum", "Activus veritas est verum"),
+            ("Aetas sit 40", "Aetas numerus sit 40"),
+            ("Nomen sit \"Marcus\"", "Nomen textus sit \"Marcus\""),
+            ("Activus sit verum", "Activus veritas sit verum"),
         ];
 
         for (inferred, explicit) in declarations {
@@ -914,9 +1116,9 @@ Vacuum est nihil"#;
     #[test]
     fn explizite_typangaben_pruefen_den_zugewiesenen_wert() {
         let conflicts = [
-            ("Aetas numerus est \"quadraginta\"", "numerus", "textus"),
-            ("Nomen textus est 40", "textus", "numerus"),
-            ("Activus veritas est nihil", "veritas", "nihil"),
+            ("Aetas numerus sit \"quadraginta\"", "numerus", "textus"),
+            ("Nomen textus sit 40", "textus", "numerus"),
+            ("Activus veritas sit nihil", "veritas", "nihil"),
         ];
 
         for (source, expected, actual) in conflicts {
@@ -929,15 +1131,15 @@ Vacuum est nihil"#;
 
     #[test]
     fn nihil_ist_als_expliziter_variablentyp_nicht_zulaessig() {
-        let error = run("Vacuum nihil est nihil").unwrap_err();
+        let error = run("Vacuum nihil sit nihil").unwrap_err();
         assert!(error.message.contains("non licet"));
     }
 
     #[test]
     fn typangabe_veraendert_den_variablennamen_nicht() {
-        let source = r#"Aetas numerus est 40
-Alter numerus est 41
-Age numerus est 42"#;
+        let source = r#"Aetas numerus sit 40
+Alter numerus sit 41
+Age numerus sit 42"#;
         let program = parse(lex(source).unwrap()).unwrap();
         let names: Vec<&str> = program
             .iter()
@@ -952,15 +1154,15 @@ Age numerus est 42"#;
     }
 
     #[test]
-    fn explizite_typangabe_erfordert_est() {
-        let missing_est = run("Aetas numerus 40").unwrap_err();
-        assert!(missing_est.message.contains("est"));
+    fn explizite_typangabe_erfordert_sit() {
+        let missing_sit = run("Aetas numerus 40").unwrap_err();
+        assert!(missing_sit.message.contains("sit"));
     }
 
     #[test]
     fn definita_und_deklinierte_typformen_sind_ungueltig() {
         for obsolete_word in ["definita", "numero", "textu", "veritate", "nihilo"] {
-            let source = format!("Datum {obsolete_word} est 1");
+            let source = format!("Datum {obsolete_word} sit 1");
             let error = run(&source).unwrap_err();
             assert!(error.message.contains("Verbum reservatum ignotum"));
             assert!(error.message.contains(obsolete_word));
@@ -969,25 +1171,25 @@ Age numerus est 42"#;
 
     #[test]
     fn datenbezeichner_muessen_mit_grossbuchstaben_beginnen() {
-        let error = run("aetas est 40").unwrap_err();
+        let error = run("aetas sit 40").unwrap_err();
         assert!(error.message.contains("littera maiuscula"));
     }
 
     #[test]
     fn schluesselwoerter_sind_kleingeschrieben_und_case_sensitive() {
         let error = run("Aetas Est 40").unwrap_err();
-        assert!(error.message.contains("est"));
+        assert!(error.message.contains("sit"));
     }
 
     #[test]
     fn erneute_deklaration_ist_keine_neuzuweisung() {
-        let error = run("Aetas est 40\nAetas est 41").unwrap_err();
-        assert!(error.message.contains("assignatio nova"));
+        let error = run("Aetas sit 40\nAetas sit 41").unwrap_err();
+        assert!(error.message.contains("fit"));
     }
 
     #[test]
     fn integer_und_littera_sind_keine_datentypen() {
-        for source in ["Aetas est integer", "Littera est littera"] {
+        for source in ["Aetas sit integer", "Littera sit littera"] {
             assert!(run(source).is_err());
         }
     }
@@ -1009,7 +1211,7 @@ Age numerus est 42"#;
         let error = run("Ready veritas falsum").unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Linea 1: Declaratio Ready verbum 'est' statim ante valorem exspectat"
+            "Linea 1: Declaratio Ready verbum 'sit' statim ante valorem exspectat"
         );
     }
 }

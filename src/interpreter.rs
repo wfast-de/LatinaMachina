@@ -1,8 +1,8 @@
 use std::collections::{HashMap, hash_map::Entry};
 
 use crate::{
-    ComparisonOperator, DataType, Expression, LanguageError, LoopReference, LoopTarget,
-    ScribeArgument, Statement, Value,
+    ComparisonOperator, DataType, Expression, GrammaticalNumber, LanguageError, LogicalOperator,
+    LoopReference, LoopTarget, ScribeArgument, Statement, Value,
 };
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
@@ -254,9 +254,49 @@ fn execute(
                 if !data.declare(name.clone(), value) {
                     return Err(LanguageError::new(
                         *line,
-                        format!("{name} iam declarata est; assignatio nova nondum definita est"),
+                        format!("{name} iam declarata est; 'fit' ad mutationem adhibe"),
                     ));
                 }
+            }
+            Statement::Assignment {
+                name,
+                value,
+                number,
+                line,
+            } => {
+                let value =
+                    evaluate_expression(value, data, loop_values, collection_indices, *line)?;
+                let target = data
+                    .get_mut(name)
+                    .ok_or_else(|| undeclared_reference(*line, name))?;
+                let expected_type = target.data_type();
+                let actual_type = value.data_type();
+
+                match number {
+                    GrammaticalNumber::Singular if expected_type == DataType::Collectio => {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "'fit' datum singulare requirit, sed {name} collectio est; 'fiunt' adhibe"
+                            ),
+                        ));
+                    }
+                    GrammaticalNumber::Plural if expected_type != DataType::Collectio => {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "'fiunt' collectionem requirit, sed {name} generis '{}' est; 'fit' adhibe",
+                                expected_type.name()
+                            ),
+                        ));
+                    }
+                    GrammaticalNumber::Singular | GrammaticalNumber::Plural => {}
+                }
+
+                if expected_type != actual_type {
+                    return Err(type_conflict(*line, name, expected_type, actual_type));
+                }
+                *target = value;
             }
             Statement::Conditional {
                 branches,
@@ -382,6 +422,67 @@ fn evaluate_expression(
             };
             Ok(Value::Veritas(result))
         }
+        Expression::Logical {
+            left,
+            operator,
+            right,
+        } => {
+            let left = evaluate_expression(left, data, loop_values, collection_indices, line)?;
+            let Value::Veritas(left) = left else {
+                return Err(logical_type_error(line, *operator, left.data_type()));
+            };
+
+            if (*operator == LogicalOperator::And && !left)
+                || (*operator == LogicalOperator::Or && left)
+            {
+                return Ok(Value::Veritas(left));
+            }
+
+            let right = evaluate_expression(right, data, loop_values, collection_indices, line)?;
+            let Value::Veritas(right) = right else {
+                return Err(logical_type_error(line, *operator, right.data_type()));
+            };
+
+            let result = match operator {
+                LogicalOperator::And => left && right,
+                LogicalOperator::Or => left || right,
+                LogicalOperator::Xor => left ^ right,
+            };
+            Ok(Value::Veritas(result))
+        }
+        Expression::Not(expression) => {
+            let value =
+                evaluate_expression(expression, data, loop_values, collection_indices, line)?;
+            let Value::Veritas(value) = value else {
+                return Err(LanguageError::new(
+                    line,
+                    format!(
+                        "Operatio logica 'non' genus 'veritas' requirit, sed genus '{}' inventum est",
+                        value.data_type().name()
+                    ),
+                ));
+            };
+            Ok(Value::Veritas(!value))
+        }
+    }
+}
+
+fn logical_type_error(line: usize, operator: LogicalOperator, actual: DataType) -> LanguageError {
+    LanguageError::new(
+        line,
+        format!(
+            "Operatio logica '{}' genus 'veritas' requirit, sed genus '{}' inventum est",
+            logical_symbol(operator),
+            actual.name()
+        ),
+    )
+}
+
+fn logical_symbol(operator: LogicalOperator) -> &'static str {
+    match operator {
+        LogicalOperator::And => "et",
+        LogicalOperator::Or => "vel",
+        LogicalOperator::Xor => "aut",
     }
 }
 

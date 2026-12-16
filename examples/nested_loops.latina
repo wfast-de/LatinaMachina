@@ -1,5 +1,5 @@
-Regions sunt "North" "South"
-Years sunt 2025 2026
+Regions sint "North" "South"
+Years sint 2025 2026
 
 scribe "=== Relative nested loop access ==="
 repete per Regions

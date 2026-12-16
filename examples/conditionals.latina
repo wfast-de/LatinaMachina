@@ -1,8 +1,8 @@
-Age numerus est 16
-Name textus est "Marcus"
-Active veritas est verum
-Score est 87.5
-NoValue est nihil
+Age numerus sit 16
+Name textus sit "Marcus"
+Active veritas sit verum
+Score sit 87.5
+NoValue sit nihil
 
 scribe "=== Simple condition ==="
 si Age >= 18

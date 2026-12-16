@@ -1,6 +1,6 @@
-Aetas est 40
-Nomen est "Marcus"
-Activus est verum
+Aetas sit 40
+Nomen sit "Marcus"
+Activus sit verum
 
 repete 3
     scribe "Salve"
