@@ -40,7 +40,7 @@ alioquin
     scribe "Accessus negatus"
 finis
 
-repete ab 1 usque ad 3
+repete ab 1 ad 3
     scribe Pars
 finis
 ```

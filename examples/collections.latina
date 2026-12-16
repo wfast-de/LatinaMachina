@@ -43,6 +43,6 @@ repete per Numbers
 finis
 
 scribe "=== Inclusive number range ==="
-repete ab 0 usque ad 3
+repete ab 0 ad 3
     scribe Pars
 finis

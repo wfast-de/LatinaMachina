@@ -481,7 +481,7 @@ finis"#)
 
     #[test]
     fn repete_per_intervallum_utrosque_terminos_includit() {
-        let source = r#"repete ab 0 usque ad 10
+        let source = r#"repete ab 0 ad 10
     scribe Pars
 finis"#;
         assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
@@ -492,7 +492,7 @@ finis"#;
         let source = r#"Initium sit 2
 Terminus sit 5
 
-repete ab Initium usque ad Terminus
+repete ab Initium ad Terminus
     Terminus sit 100
     scribe Pars
 finis"#;
@@ -501,7 +501,7 @@ finis"#;
 
     #[test]
     fn repete_per_intervallum_vacuum_est_si_initium_maius_est() {
-        let source = r#"repete ab 5 usque ad 2
+        let source = r#"repete ab 5 ad 2
     scribe "Numquam"
 finis"#;
         assert_eq!(run(source).unwrap(), "");
@@ -509,8 +509,8 @@ finis"#;
 
     #[test]
     fn pars_et_pars_prior_relative_ad_ansam_innermost_referunt() {
-        let source = r#"repete ab 1 usque ad 2
-    repete ab 10 usque ad 11
+        let source = r#"repete ab 1 ad 2
+    repete ab 10 ad 11
         scribe Pars prior
         scribe Pars
     finis
@@ -520,9 +520,9 @@ finis"#;
 
     #[test]
     fn pars_prior_semper_unum_gradum_exteriorem_significat() {
-        let source = r#"repete ab 1 usque ad 1
-    repete ab 10 usque ad 10
-        repete ab 100 usque ad 100
+        let source = r#"repete ab 1 ad 1
+    repete ab 10 ad 10
+        repete ab 100 ad 100
             scribe Pars
             scribe Pars prior
         finis
@@ -533,7 +533,7 @@ finis"#;
 
     #[test]
     fn praeteri_et_exi_in_intervallo_operantur() {
-        let source = r#"repete ab 0 usque ad 10
+        let source = r#"repete ab 0 ad 10
     si Pars aequalis 5
         praeteri
     finis
@@ -582,8 +582,8 @@ finis"#;
 
     #[test]
     fn exi_tantum_ansam_innermost_relinquit() {
-        let source = r#"repete ab 1 usque ad 2
-    repete ab 1 usque ad 3
+        let source = r#"repete ab 1 ad 2
+    repete ab 1 ad 3
         si Pars aequalis 2
             exi
         finis
@@ -599,9 +599,9 @@ finis"#;
 
     #[test]
     fn exi_prior_ansam_superiorem_relinquit() {
-        let source = r#"repete ab 1 usque ad 3
+        let source = r#"repete ab 1 ad 3
     scribe Pars
-    repete ab 1 usque ad 3
+    repete ab 1 ad 3
         si Pars aequalis 2
             exi prior
         finis
@@ -615,9 +615,9 @@ scribe "post ansam""#;
 
     #[test]
     fn praeteri_prior_iterationem_superiorem_proximam_incipit() {
-        let source = r#"repete ab 1 usque ad 3
+        let source = r#"repete ab 1 ad 3
     scribe Pars
-    repete ab 1 usque ad 3
+    repete ab 1 ad 3
         si Pars aequalis 2
             praeteri prior
         finis
@@ -662,7 +662,7 @@ finis"#)
     #[test]
     fn termini_intervalli_debent_esse_numeri() {
         let invalid_start = run(r#"Initium sit "zero"
-repete ab Initium usque ad 2
+repete ab Initium ad 2
     scribe Pars
 finis"#)
         .unwrap_err();
@@ -671,7 +671,7 @@ finis"#)
         assert!(invalid_start.message.contains("textus"));
 
         let invalid_end = run(r#"Terminus sit falsum
-repete ab 0 usque ad Terminus
+repete ab 0 ad Terminus
     scribe Pars
 finis"#)
         .unwrap_err();
@@ -689,7 +689,7 @@ finis"#)
         assert!(assignment.message.contains("Pars"));
         assert!(assignment.message.contains("legi tantum"));
 
-        let inactive_level = run(r#"repete ab 0 usque ad 0
+        let inactive_level = run(r#"repete ab 0 ad 0
     scribe Pars prior
 finis"#)
         .unwrap_err();
@@ -698,8 +698,8 @@ finis"#)
 
     #[test]
     fn pars_interior_post_exitum_iterationis_non_adest() {
-        let error = run(r#"repete ab 0 usque ad 0
-    repete ab 0 usque ad 0
+        let error = run(r#"repete ab 0 ad 0
+    repete ab 0 ad 0
         scribe Pars prior
     finis
     scribe Pars prior
@@ -724,19 +724,20 @@ finis"#)
 
     #[test]
     fn syntax_intervalli_invalida_reicitur() {
-        let missing_usque = run(r#"repete ab 0 ad 2
-    scribe Pars
-finis"#)
-        .unwrap_err();
-        assert!(missing_usque.message.contains("usque ad"));
-
-        let missing_ad = run(r#"repete ab 0 usque 2
+        let missing_ad = run(r#"repete ab 0 2
     scribe Pars
 finis"#)
         .unwrap_err();
         assert!(missing_ad.message.contains("ad"));
 
-        let missing_finis = run("repete ab 0 usque ad 2\n    scribe Pars").unwrap_err();
+        let obsolete_usque = run(r#"repete ab 0 usque ad 2
+    scribe Pars
+finis"#)
+        .unwrap_err();
+        assert!(obsolete_usque.message.contains("usque"));
+        assert!(obsolete_usque.message.contains("Verbum reservatum ignotum"));
+
+        let missing_finis = run("repete ab 0 ad 2\n    scribe Pars").unwrap_err();
         assert!(missing_finis.message.contains("finis"));
     }
 
@@ -970,7 +971,7 @@ finis"#;
         assert!(outside.message.contains("Index"));
         assert!(outside.message.contains("extra iterationem collectionis"));
 
-        let range = run(r#"repete ab 0 usque ad 1
+        let range = run(r#"repete ab 0 ad 1
     scribe Index
 finis"#)
         .unwrap_err();

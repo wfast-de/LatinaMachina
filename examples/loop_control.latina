@@ -1,7 +1,7 @@
 Numbers sint 1 2 3 4 5 6
 
 scribe "=== Range with praeteri and exi ==="
-repete ab 0 usque ad 10
+repete ab 0 ad 10
     si Pars aequalis 5
         praeteri
     finis
@@ -27,8 +27,8 @@ repete per Numbers
 finis
 
 scribe "=== exi affects only the innermost loop ==="
-repete ab 1 usque ad 2
-    repete ab 1 usque ad 3
+repete ab 1 ad 2
+    repete ab 1 ad 3
         si Pars aequalis 2
             exi
         finis

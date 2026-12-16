@@ -411,7 +411,6 @@ impl Parser {
     fn parse_range_repeat(&mut self, line: usize) -> Result<Statement, LanguageError> {
         self.advance();
         let start = self.parse_expression_operand(line, "ab")?;
-        self.expect_usque(line)?;
         self.expect_ad(line)?;
         let end = self.parse_expression_operand(line, "ad")?;
         let body = self.parse_loop_body(true, false)?;
@@ -907,23 +906,6 @@ impl Parser {
         Ok(Expression::Collection(elements))
     }
 
-    fn expect_usque(&mut self, line: usize) -> Result<(), LanguageError> {
-        match self.advance_option() {
-            Some(Token {
-                kind: TokenKind::Usque,
-                ..
-            }) => Ok(()),
-            Some(token) => Err(LanguageError::new(
-                token.line,
-                "Forma 'usque ad' post terminum initialem exspectatur",
-            )),
-            None => Err(LanguageError::new(
-                line,
-                "Forma 'usque ad' post terminum initialem exspectatur",
-            )),
-        }
-    }
-
     fn expect_ad(&mut self, line: usize) -> Result<(), LanguageError> {
         match self.advance_option() {
             Some(Token {
@@ -932,11 +914,11 @@ impl Parser {
             }) => Ok(()),
             Some(token) => Err(LanguageError::new(
                 token.line,
-                "Verbum 'ad' post 'usque' exspectatur",
+                "Verbum 'ad' post termino initiali exspectatur",
             )),
             None => Err(LanguageError::new(
                 line,
-                "Verbum 'ad' post 'usque' exspectatur",
+                "Verbum 'ad' post termino initiali exspectatur",
             )),
         }
     }
