@@ -1,0 +1,22 @@
+Aetas sit 20
+
+Status sit si Aetas >= 18
+    "adultus"
+alioquin
+    "minor"
+finis
+scribe Status
+
+Aetas fit 10
+Status fit si Aetas >= 18
+    "adultus"
+finis
+scribe Status
+
+Datum sit 40
+Datum fit "dynamic text"
+scribe Datum
+
+Nomen textus sit nihil
+Nomen fit "Marcus"
+scribe Nomen

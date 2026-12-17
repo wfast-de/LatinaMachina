@@ -95,6 +95,17 @@ pub enum Expression {
         right: Box<Expression>,
     },
     Negate(Box<Expression>),
+    Conditional {
+        branches: Vec<ConditionalExpressionBranch>,
+        otherwise: Option<Box<Expression>>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionalExpressionBranch {
+    pub condition: Expression,
+    pub value: Expression,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +131,13 @@ pub enum LoopTarget {
 pub enum GrammaticalNumber {
     Singular,
     Plural,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RepeatSource {
+    Count(usize),
+    Range { start: Expression, end: Expression },
+    Collection(Expression),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -163,12 +181,21 @@ pub enum Statement {
         name: String,
         initializer: Expression,
         expected_type: Option<DataType>,
+        number: GrammaticalNumber,
         line: usize,
     },
     Assignment {
         name: String,
         value: Expression,
         number: GrammaticalNumber,
+        line: usize,
+    },
+    Collect {
+        name: String,
+        declare: bool,
+        source: RepeatSource,
+        body: Vec<Statement>,
+        value: Expression,
         line: usize,
     },
     Conditional {
@@ -184,6 +211,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError>
         loop_depth: 0,
         value_loop_depth: 0,
         collection_loop_depth: 0,
+        conditional_expression_allowed: false,
     };
     parser.parse_block(BlockMode::Program)
 }
@@ -201,6 +229,7 @@ struct Parser {
     loop_depth: usize,
     value_loop_depth: usize,
     collection_loop_depth: usize,
+    conditional_expression_allowed: bool,
 }
 
 impl Parser {
@@ -562,6 +591,104 @@ impl Parser {
         }
     }
 
+    fn parse_conditional_expression(&mut self, si: Token) -> Result<Expression, LanguageError> {
+        let mut branches = Vec::new();
+        let condition = self.parse_condition(si.line, "si")?;
+        let value = self.parse_conditional_expression_value(si.line)?;
+        branches.push(ConditionalExpressionBranch {
+            condition,
+            value,
+            line: si.line,
+        });
+
+        loop {
+            let Some(token) = self.peek().cloned() else {
+                return Err(LanguageError::new(
+                    si.line,
+                    "Expressio conditionalis sine verbo 'finis' terminatur",
+                ));
+            };
+
+            match token.kind {
+                TokenKind::Sin => {
+                    self.advance();
+                    let condition = self.parse_condition(token.line, "sin")?;
+                    let value = self.parse_conditional_expression_value(token.line)?;
+                    branches.push(ConditionalExpressionBranch {
+                        condition,
+                        value,
+                        line: token.line,
+                    });
+                }
+                TokenKind::Alioquin => {
+                    self.advance();
+                    let value = self.parse_conditional_expression_value(token.line)?;
+                    self.consume_finis()?;
+                    return Ok(Expression::Conditional {
+                        branches,
+                        otherwise: Some(Box::new(value)),
+                    });
+                }
+                TokenKind::Finis => {
+                    self.advance();
+                    return Ok(Expression::Conditional {
+                        branches,
+                        otherwise: None,
+                    });
+                }
+                _ => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "Expressio conditionalis 'sin', 'alioquin' aut 'finis' exspectat",
+                    ));
+                }
+            }
+        }
+    }
+
+    fn parse_conditional_expression_value(
+        &mut self,
+        branch_line: usize,
+    ) -> Result<Expression, LanguageError> {
+        let Some(token) = self.peek() else {
+            return Err(LanguageError::new(
+                branch_line,
+                "Ramus expressionis conditionalis valorem exspectat",
+            ));
+        };
+        if token.line <= branch_line {
+            return Err(LanguageError::new(
+                token.line,
+                "Valor rami expressionis conditionalis in linea nova incipere debet",
+            ));
+        }
+
+        let value = self.parse_expression(branch_line, "si")?;
+        match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Sin | TokenKind::Alioquin | TokenKind::Finis) => Ok(value),
+            Some(_) => Err(LanguageError::new(
+                self.peek().expect("signum modo inventum est").line,
+                "Ramus expressionis conditionalis unam expressionem exspectat",
+            )),
+            None => Err(LanguageError::new(
+                branch_line,
+                "Expressio conditionalis sine verbo 'finis' terminatur",
+            )),
+        }
+    }
+
+    fn parse_assignment_expression(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let previous = self.conditional_expression_allowed;
+        self.conditional_expression_allowed = true;
+        let result = self.parse_expression(keyword_line, keyword);
+        self.conditional_expression_allowed = previous;
+        result
+    }
+
     fn parse_condition(
         &mut self,
         keyword_line: usize,
@@ -772,6 +899,9 @@ impl Parser {
             TokenKind::Verum => Ok(Expression::Literal(Value::Veritas(true))),
             TokenKind::Falsum => Ok(Expression::Literal(Value::Veritas(false))),
             TokenKind::Nihil => Ok(Expression::Literal(Value::Nihil)),
+            TokenKind::Si if self.conditional_expression_allowed => {
+                self.parse_conditional_expression(token)
+            }
             TokenKind::LeftParen => {
                 let expression = self.parse_expression(token.line, "(")?;
                 match self.advance_option() {
@@ -804,6 +934,15 @@ impl Parser {
 
         if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Sint)) {
             self.advance();
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: TokenKind::Repete,
+                    line,
+                }) if *line == name_token.line
+            ) {
+                return self.parse_collecting_repeat(name, true, name_token.line);
+            }
             return self.parse_collection_declaration(name, name_token.line);
         }
 
@@ -816,7 +955,7 @@ impl Parser {
                 kind: TokenKind::Fit,
                 ..
             }) => {
-                let value = self.parse_expression(name_token.line, "fit")?;
+                let value = self.parse_assignment_expression(name_token.line, "fit")?;
                 return Ok(Statement::Assignment {
                     name,
                     value,
@@ -828,6 +967,15 @@ impl Parser {
                 kind: TokenKind::Fiunt,
                 ..
             }) => {
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: TokenKind::Repete,
+                        line,
+                    }) if *line == name_token.line
+                ) {
+                    return self.parse_collecting_repeat(name, false, name_token.line);
+                }
                 let value = self.parse_collection_initializer(&name, name_token.line)?;
                 return Ok(Statement::Assignment {
                     name,
@@ -873,7 +1021,7 @@ impl Parser {
         }
 
         let initializer_line = self.peek().map_or(name_token.line, |token| token.line);
-        let initializer = self.parse_expression(name_token.line, "sit")?;
+        let initializer = self.parse_assignment_expression(name_token.line, "sit")?;
 
         let mut expected_runtime_type = None;
         if let Some((expected_type, type_line)) = explicit_type {
@@ -886,7 +1034,7 @@ impl Parser {
 
             if let Expression::Literal(value) = &initializer {
                 let actual_type = value.data_type();
-                if expected_type != actual_type {
+                if expected_type != actual_type && actual_type != DataType::Nihil {
                     return Err(LanguageError::new(
                         initializer_line,
                         format!(
@@ -896,16 +1044,173 @@ impl Parser {
                         ),
                     ));
                 }
-            } else {
-                expected_runtime_type = Some(expected_type);
             }
+            expected_runtime_type = Some(expected_type);
         }
 
         Ok(Statement::Declaration {
             name,
             initializer,
             expected_type: expected_runtime_type,
+            number: GrammaticalNumber::Singular,
             line: name_token.line,
+        })
+    }
+
+    fn parse_collecting_repeat(
+        &mut self,
+        name: String,
+        declare: bool,
+        line: usize,
+    ) -> Result<Statement, LanguageError> {
+        let repeat = self.advance();
+        debug_assert!(matches!(repeat.kind, TokenKind::Repete));
+
+        let (source, provides_value, provides_index) =
+            if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Per)) {
+                self.advance();
+                let collection = self.parse_expression(line, "per")?;
+                (RepeatSource::Collection(collection), true, true)
+            } else if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Ab)) {
+                self.advance();
+                let start = self.parse_expression(line, "ab")?;
+                self.expect_ad(line)?;
+                let end = self.parse_expression(line, "ad")?;
+                (RepeatSource::Range { start, end }, true, false)
+            } else {
+                let count_token = self.advance_option().ok_or_else(|| {
+                    LanguageError::new(line, "repete numerum repetitionum exspectat")
+                })?;
+                let count = match count_token.kind {
+                    TokenKind::Number(number)
+                        if number >= 0.0
+                            && number.fract() == 0.0
+                            && number <= usize::MAX as f64 =>
+                    {
+                        number as usize
+                    }
+                    TokenKind::Number(_) => {
+                        return Err(LanguageError::new(
+                            count_token.line,
+                            "repete numerum non negativum sine parte fracta exspectat",
+                        ));
+                    }
+                    _ => {
+                        return Err(LanguageError::new(
+                            count_token.line,
+                            "repete numerum exspectat",
+                        ));
+                    }
+                };
+                (RepeatSource::Count(count), false, false)
+            };
+
+        let (body, value) =
+            self.parse_collecting_loop_body(provides_value, provides_index, line)?;
+        Ok(Statement::Collect {
+            name,
+            declare,
+            source,
+            body,
+            value,
+            line,
+        })
+    }
+
+    fn parse_collecting_loop_body(
+        &mut self,
+        provides_value: bool,
+        provides_index: bool,
+        line: usize,
+    ) -> Result<(Vec<Statement>, Expression), LanguageError> {
+        self.loop_depth += 1;
+        if provides_value {
+            self.value_loop_depth += 1;
+        }
+        if provides_index {
+            self.collection_loop_depth += 1;
+        }
+
+        let result = self.parse_collecting_body(line);
+
+        if provides_index {
+            self.collection_loop_depth -= 1;
+        }
+        if provides_value {
+            self.value_loop_depth -= 1;
+        }
+        self.loop_depth -= 1;
+        result
+    }
+
+    fn parse_collecting_body(
+        &mut self,
+        line: usize,
+    ) -> Result<(Vec<Statement>, Expression), LanguageError> {
+        let mut statements = Vec::new();
+
+        loop {
+            let Some(token) = self.peek() else {
+                return Err(LanguageError::new(
+                    line,
+                    "Collectio ex repete sine verbo 'finis' terminatur",
+                ));
+            };
+
+            match &token.kind {
+                TokenKind::Scribe => statements.push(self.parse_scribe()?),
+                TokenKind::Repete => statements.push(self.parse_repeat()?),
+                TokenKind::Adde => statements.push(self.parse_add()?),
+                TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
+                TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
+                TokenKind::Si => statements.push(self.parse_conditional()?),
+                TokenKind::Identifier(_) if self.identifier_starts_statement() => {
+                    statements.push(self.parse_declaration()?)
+                }
+                TokenKind::Finis => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "Collectio ex repete expressionem pro elemento exspectat",
+                    ));
+                }
+                TokenKind::Sin | TokenKind::Alioquin => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "sin aut alioquin extra condicionem non licet",
+                    ));
+                }
+                TokenKind::Prior => {
+                    return Err(LanguageError::new(
+                        token.line,
+                        "prior sine Pars, Index, exi aut praeteri adhiberi non potest",
+                    ));
+                }
+                _ => {
+                    let value = self.parse_expression(token.line, "repete")?;
+                    self.consume_finis()?;
+                    return Ok((statements, value));
+                }
+            }
+        }
+    }
+
+    fn identifier_starts_statement(&self) -> bool {
+        let Some(identifier) = self.peek() else {
+            return false;
+        };
+        self.tokens.get(self.position + 1).is_some_and(|token| {
+            token.line == identifier.line
+                && matches!(
+                    token.kind,
+                    TokenKind::Sit
+                        | TokenKind::Sint
+                        | TokenKind::Fit
+                        | TokenKind::Fiunt
+                        | TokenKind::Numerus
+                        | TokenKind::Textus
+                        | TokenKind::Veritas
+                        | TokenKind::Nihil
+                )
         })
     }
 
@@ -920,6 +1225,7 @@ impl Parser {
             name,
             initializer,
             expected_type: None,
+            number: GrammaticalNumber::Plural,
             line,
         })
     }

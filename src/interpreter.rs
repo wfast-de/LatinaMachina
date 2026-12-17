@@ -2,7 +2,7 @@ use std::collections::{HashMap, hash_map::Entry};
 
 use crate::{
     ArithmeticOperator, ComparisonOperator, DataType, Expression, GrammaticalNumber, LanguageError,
-    LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement, Value,
+    LogicalOperator, LoopReference, LoopTarget, RepeatSource, ScribeArgument, Statement, Value,
 };
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
@@ -28,8 +28,28 @@ enum LoopControl {
     Break(usize),
 }
 
+enum CollectIteration {
+    Value(Value),
+    Continue,
+    Break,
+    Propagate(LoopControl),
+}
+
 struct Environment {
-    scopes: Vec<HashMap<String, Value>>,
+    scopes: Vec<HashMap<String, Binding>>,
+}
+
+struct Binding {
+    value: Value,
+    declared_type: Option<DataType>,
+    number: GrammaticalNumber,
+}
+
+struct CollectContext<'a> {
+    output: &'a mut String,
+    data: &'a mut Environment,
+    loop_values: &'a mut Vec<Value>,
+    collection_indices: &'a mut Vec<usize>,
 }
 
 impl Environment {
@@ -40,17 +60,27 @@ impl Environment {
     }
 
     fn get(&self, name: &str) -> Option<&Value> {
+        self.get_binding(name).map(|binding| &binding.value)
+    }
+
+    fn get_binding(&self, name: &str) -> Option<&Binding> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
-    fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
+    fn get_mut(&mut self, name: &str) -> Option<&mut Binding> {
         self.scopes
             .iter_mut()
             .rev()
             .find_map(|scope| scope.get_mut(name))
     }
 
-    fn declare(&mut self, name: String, value: Value) -> bool {
+    fn declare(
+        &mut self,
+        name: String,
+        value: Value,
+        declared_type: Option<DataType>,
+        number: GrammaticalNumber,
+    ) -> bool {
         match self
             .scopes
             .last_mut()
@@ -58,7 +88,11 @@ impl Environment {
             .entry(name)
         {
             Entry::Vacant(entry) => {
-                entry.insert(value);
+                entry.insert(Binding {
+                    value,
+                    declared_type,
+                    number,
+                });
                 true
             }
             Entry::Occupied(_) => false,
@@ -180,14 +214,18 @@ fn execute(
             } => {
                 let collection =
                     evaluate_expression(collection, data, loop_values, collection_indices, *line)?;
-                let Value::Collection(elements) = collection else {
-                    return Err(LanguageError::new(
-                        *line,
-                        format!(
-                            "repete per valorem iterabilem requirit, sed genus '{}' inventum est",
-                            collection.data_type().name()
-                        ),
-                    ));
+                let elements = match collection {
+                    Value::Collection(elements) => elements,
+                    Value::Nihil => continue,
+                    other => {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "repete per valorem iterabilem requirit, sed genus '{}' inventum est",
+                                other.data_type().name()
+                            ),
+                        ));
+                    }
                 };
 
                 for (index, element) in elements.into_iter().enumerate() {
@@ -221,17 +259,29 @@ fn execute(
                 let target = data
                     .get_mut(collection)
                     .ok_or_else(|| undeclared_reference(*line, collection))?;
-                let actual_type = target.data_type();
-                let Value::Collection(elements) = target else {
+                if target.number != GrammaticalNumber::Plural {
                     return Err(LanguageError::new(
                         *line,
                         format!(
-                            "adde collectionem requirit, sed {collection} generis '{}' est",
-                            actual_type.name()
+                            "adde collectionem pluralem requirit, sed {collection} cum 'sit' declarata et generis '{}' est",
+                            target.value.data_type().name()
                         ),
                     ));
-                };
-                elements.push(value);
+                }
+                let actual_type = target.value.data_type();
+                match &mut target.value {
+                    Value::Collection(elements) => elements.push(value),
+                    Value::Nihil => target.value = Value::Collection(vec![value]),
+                    _ => {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "adde collectionem requirit, sed {collection} generis '{}' est",
+                                actual_type.name()
+                            ),
+                        ));
+                    }
+                }
             }
             Statement::Praeteri(target) => {
                 return Ok(LoopControl::Continue(loop_target_distance(*target)));
@@ -243,12 +293,25 @@ fn execute(
                 name,
                 initializer,
                 expected_type,
+                number,
                 line,
             } => {
+                if let Some(expected_type) = expected_type {
+                    validate_expression_result_types(
+                        initializer,
+                        *expected_type,
+                        data,
+                        loop_values,
+                        collection_indices,
+                        *line,
+                        name,
+                    )?;
+                }
                 let value =
                     evaluate_expression(initializer, data, loop_values, collection_indices, *line)?;
                 if let Some(expected_type) = expected_type
                     && *expected_type != value.data_type()
+                    && value.data_type() != DataType::Nihil
                 {
                     return Err(type_conflict(
                         *line,
@@ -258,7 +321,7 @@ fn execute(
                     ));
                 }
 
-                if !data.declare(name.clone(), value) {
+                if !data.declare(name.clone(), value, *expected_type, *number) {
                     return Err(LanguageError::new(
                         *line,
                         format!("{name} iam declarata est; 'fit' ad mutationem adhibe"),
@@ -271,16 +334,33 @@ fn execute(
                 number,
                 line,
             } => {
+                let binding = data
+                    .get_binding(name)
+                    .ok_or_else(|| undeclared_reference(*line, name))?;
+                let current_type = binding.value.data_type();
+                let declared_type = binding.declared_type;
+                let declared_number = binding.number;
+                if let Some(declared_type) = declared_type {
+                    validate_expression_result_types(
+                        value,
+                        declared_type,
+                        data,
+                        loop_values,
+                        collection_indices,
+                        *line,
+                        name,
+                    )?;
+                }
+
                 let value =
                     evaluate_expression(value, data, loop_values, collection_indices, *line)?;
-                let target = data
-                    .get_mut(name)
-                    .ok_or_else(|| undeclared_reference(*line, name))?;
-                let expected_type = target.data_type();
                 let actual_type = value.data_type();
 
                 match number {
-                    GrammaticalNumber::Singular if expected_type == DataType::Collectio => {
+                    GrammaticalNumber::Singular
+                        if declared_number == GrammaticalNumber::Plural
+                            || actual_type == DataType::Collectio =>
+                    {
                         return Err(LanguageError::new(
                             *line,
                             format!(
@@ -288,22 +368,82 @@ fn execute(
                             ),
                         ));
                     }
-                    GrammaticalNumber::Plural if expected_type != DataType::Collectio => {
+                    GrammaticalNumber::Plural if declared_number != GrammaticalNumber::Plural => {
                         return Err(LanguageError::new(
                             *line,
                             format!(
                                 "'fiunt' collectionem requirit, sed {name} generis '{}' est; 'fit' adhibe",
-                                expected_type.name()
+                                current_type.name()
                             ),
                         ));
                     }
                     GrammaticalNumber::Singular | GrammaticalNumber::Plural => {}
                 }
 
-                if expected_type != actual_type {
+                if let Some(expected_type) = declared_type
+                    && expected_type != actual_type
+                    && actual_type != DataType::Nihil
+                {
                     return Err(type_conflict(*line, name, expected_type, actual_type));
                 }
-                *target = value;
+                data.get_mut(name)
+                    .expect("referentia ante mutationem inventa est")
+                    .value = value;
+            }
+            Statement::Collect {
+                name,
+                declare,
+                source,
+                body,
+                value,
+                line,
+            } => {
+                if !*declare {
+                    let target = data
+                        .get_binding(name)
+                        .ok_or_else(|| undeclared_reference(*line, name))?;
+                    if target.number != GrammaticalNumber::Plural {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "'fiunt' collectionem pluralem requirit, sed {name} cum 'sit' declarata est; 'fit' adhibe"
+                            ),
+                        ));
+                    }
+                }
+
+                let mut context = CollectContext {
+                    output,
+                    data,
+                    loop_values,
+                    collection_indices,
+                };
+                let (collected, control) =
+                    evaluate_collecting_repeat(source, body, value, *line, &mut context)?;
+
+                if *declare {
+                    if !context.data.declare(
+                        name.clone(),
+                        collected,
+                        None,
+                        GrammaticalNumber::Plural,
+                    ) {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!("{name} iam declarata est; 'fiunt' ad mutationem adhibe"),
+                        ));
+                    }
+                } else {
+                    let target = context
+                        .data
+                        .get_mut(name)
+                        .expect("referentia pluralis ante mutationem inventa est");
+                    target.value = collected;
+                }
+
+                if control != LoopControl::None {
+                    return Ok(control);
+                }
             }
             Statement::Conditional {
                 branches,
@@ -339,6 +479,188 @@ fn execute(
     }
 
     Ok(LoopControl::None)
+}
+
+fn evaluate_collecting_repeat(
+    source: &RepeatSource,
+    body: &[Statement],
+    value: &Expression,
+    line: usize,
+    context: &mut CollectContext<'_>,
+) -> Result<(Value, LoopControl), LanguageError> {
+    let mut collected = Vec::new();
+    let mut propagated = LoopControl::None;
+
+    match source {
+        RepeatSource::Count(count) => {
+            for _ in 0..*count {
+                let iteration =
+                    execute_collecting_iteration(body, value, line, None, None, context)?;
+                if !apply_collecting_iteration(iteration, &mut collected, &mut propagated) {
+                    break;
+                }
+            }
+        }
+        RepeatSource::Range { start, end } => {
+            let start = evaluate_expression(
+                start,
+                context.data,
+                context.loop_values,
+                context.collection_indices,
+                line,
+            )?;
+            let end = evaluate_expression(
+                end,
+                context.data,
+                context.loop_values,
+                context.collection_indices,
+                line,
+            )?;
+            let Value::Numerus(start) = start else {
+                return Err(range_type_error(line, "initialis", start.data_type()));
+            };
+            let Value::Numerus(end) = end else {
+                return Err(range_type_error(line, "finalis", end.data_type()));
+            };
+
+            let mut current = start;
+            while current <= end {
+                let iteration = execute_collecting_iteration(
+                    body,
+                    value,
+                    line,
+                    Some(Value::Numerus(current)),
+                    None,
+                    context,
+                )?;
+                if !apply_collecting_iteration(iteration, &mut collected, &mut propagated) {
+                    break;
+                }
+
+                let next = current + 1.0;
+                if next <= current {
+                    break;
+                }
+                current = next;
+            }
+        }
+        RepeatSource::Collection(collection) => {
+            let collection = evaluate_expression(
+                collection,
+                context.data,
+                context.loop_values,
+                context.collection_indices,
+                line,
+            )?;
+            let elements = match collection {
+                Value::Collection(elements) => elements,
+                Value::Nihil => Vec::new(),
+                other => {
+                    return Err(LanguageError::new(
+                        line,
+                        format!(
+                            "repete per valorem iterabilem requirit, sed genus '{}' inventum est",
+                            other.data_type().name()
+                        ),
+                    ));
+                }
+            };
+
+            for (index, element) in elements.into_iter().enumerate() {
+                let iteration = execute_collecting_iteration(
+                    body,
+                    value,
+                    line,
+                    Some(element),
+                    Some(index),
+                    context,
+                )?;
+                if !apply_collecting_iteration(iteration, &mut collected, &mut propagated) {
+                    break;
+                }
+            }
+        }
+    }
+
+    let result = if collected.is_empty() {
+        Value::Nihil
+    } else {
+        Value::Collection(collected)
+    };
+    Ok((result, propagated))
+}
+
+fn execute_collecting_iteration(
+    body: &[Statement],
+    value: &Expression,
+    line: usize,
+    loop_value: Option<Value>,
+    collection_index: Option<usize>,
+    context: &mut CollectContext<'_>,
+) -> Result<CollectIteration, LanguageError> {
+    let has_loop_value = loop_value.is_some();
+    let has_collection_index = collection_index.is_some();
+    context.data.push_scope();
+    if let Some(loop_value) = loop_value {
+        context.loop_values.push(loop_value);
+    }
+    if let Some(collection_index) = collection_index {
+        context.collection_indices.push(collection_index);
+    }
+
+    let result = execute(
+        body,
+        context.output,
+        context.data,
+        context.loop_values,
+        context.collection_indices,
+    )
+    .and_then(|control| match control {
+        LoopControl::None => evaluate_expression(
+            value,
+            context.data,
+            context.loop_values,
+            context.collection_indices,
+            line,
+        )
+        .map(CollectIteration::Value),
+        LoopControl::Continue(1) => Ok(CollectIteration::Continue),
+        LoopControl::Break(1) => Ok(CollectIteration::Break),
+        LoopControl::Continue(distance) => Ok(CollectIteration::Propagate(LoopControl::Continue(
+            distance - 1,
+        ))),
+        LoopControl::Break(distance) => Ok(CollectIteration::Propagate(LoopControl::Break(
+            distance - 1,
+        ))),
+    });
+
+    if has_collection_index {
+        context.collection_indices.pop();
+    }
+    if has_loop_value {
+        context.loop_values.pop();
+    }
+    context.data.pop_scope();
+    result
+}
+
+fn apply_collecting_iteration(
+    iteration: CollectIteration,
+    collected: &mut Vec<Value>,
+    propagated: &mut LoopControl,
+) -> bool {
+    match iteration {
+        CollectIteration::Value(value) => {
+            collected.push(value);
+            true
+        }
+        CollectIteration::Continue => true,
+        CollectIteration::Break => false,
+        CollectIteration::Propagate(control) => {
+            *propagated = control;
+            false
+        }
+    }
 }
 
 fn evaluate_condition(
@@ -525,7 +847,120 @@ fn evaluate_expression(
             };
             Ok(Value::Numerus(-value))
         }
+        Expression::Conditional {
+            branches,
+            otherwise,
+        } => {
+            for branch in branches {
+                if evaluate_condition(
+                    &branch.condition,
+                    data,
+                    loop_values,
+                    collection_indices,
+                    branch.line,
+                )? {
+                    return evaluate_expression(
+                        &branch.value,
+                        data,
+                        loop_values,
+                        collection_indices,
+                        branch.line,
+                    );
+                }
+            }
+
+            match otherwise {
+                Some(value) => {
+                    evaluate_expression(value, data, loop_values, collection_indices, line)
+                }
+                None => Ok(Value::Nihil),
+            }
+        }
     }
+}
+
+fn validate_expression_result_types(
+    expression: &Expression,
+    expected: DataType,
+    data: &Environment,
+    loop_values: &[Value],
+    collection_indices: &[usize],
+    line: usize,
+    name: &str,
+) -> Result<(), LanguageError> {
+    for actual in expression_result_types(expression, data, loop_values, collection_indices, line)?
+    {
+        if actual != expected && actual != DataType::Nihil {
+            return Err(type_conflict(line, name, expected, actual));
+        }
+    }
+    Ok(())
+}
+
+fn expression_result_types(
+    expression: &Expression,
+    data: &Environment,
+    loop_values: &[Value],
+    collection_indices: &[usize],
+    line: usize,
+) -> Result<Vec<DataType>, LanguageError> {
+    let types = match expression {
+        Expression::Literal(value) => vec![value.data_type()],
+        Expression::Reference(name) => {
+            let binding = data
+                .get_binding(name)
+                .ok_or_else(|| undeclared_reference(line, name))?;
+            vec![
+                binding
+                    .declared_type
+                    .unwrap_or_else(|| binding.value.data_type()),
+            ]
+        }
+        Expression::Pars(reference) => {
+            vec![loop_value(loop_values, *reference, line)?.data_type()]
+        }
+        Expression::Index(reference) => {
+            collection_index(collection_indices, *reference, line)?;
+            vec![DataType::Numerus]
+        }
+        Expression::Collection(_) => vec![DataType::Collectio],
+        Expression::Comparison { .. } | Expression::Logical { .. } | Expression::Not(_) => {
+            vec![DataType::Veritas]
+        }
+        Expression::Arithmetic { .. } | Expression::Negate(_) => vec![DataType::Numerus],
+        Expression::Conditional {
+            branches,
+            otherwise,
+        } => {
+            let mut types = Vec::new();
+            for branch in branches {
+                for data_type in expression_result_types(
+                    &branch.value,
+                    data,
+                    loop_values,
+                    collection_indices,
+                    branch.line,
+                )? {
+                    if !types.contains(&data_type) {
+                        types.push(data_type);
+                    }
+                }
+            }
+            if let Some(otherwise) = otherwise {
+                for data_type in
+                    expression_result_types(otherwise, data, loop_values, collection_indices, line)?
+                {
+                    if !types.contains(&data_type) {
+                        types.push(data_type);
+                    }
+                }
+            } else if !types.contains(&DataType::Nihil) {
+                types.push(DataType::Nihil);
+            }
+            types
+        }
+    };
+    Ok(types)
 }
 
 fn arithmetic_symbol(operator: ArithmeticOperator) -> &'static str {

@@ -7,9 +7,9 @@ use std::fmt;
 use interpreter::interpret;
 use parser::parse;
 pub use parser::{
-    ArithmeticOperator, ComparisonOperator, ConditionalBranch, DataType, Expression,
-    GrammaticalNumber, LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement,
-    Value,
+    ArithmeticOperator, ComparisonOperator, ConditionalBranch, ConditionalExpressionBranch,
+    DataType, Expression, GrammaticalNumber, LogicalOperator, LoopReference, LoopTarget,
+    RepeatSource, ScribeArgument, Statement, Value,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +43,9 @@ pub fn run(source: &str) -> Result<String, LanguageError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DataType, Expression, Statement, Value, lexer::lex, parser::parse, run};
+    use super::{
+        DataType, Expression, GrammaticalNumber, Statement, Value, lexer::lex, parser::parse, run,
+    };
 
     #[test]
     fn scribe_gibt_text_aus() {
@@ -112,12 +114,24 @@ scribe Nomen"#;
     }
 
     #[test]
-    fn fit_datum_declaratum_et_genus_idem_requirit() {
+    fn fit_datum_declaratum_requirit_et_datum_dynamicum_genus_mutare_potest() {
         let unknown = run("Ignota fit 1").unwrap_err();
         assert!(unknown.message.contains("Ignota"));
         assert!(unknown.message.contains("non declarata"));
 
-        let conflict = run("Aetas sit 40\nAetas fit \"quadraginta\"").unwrap_err();
+        let source = r#"Datum sit 40
+Datum fit "quadraginta"
+scribe Datum
+Datum fit verum
+scribe Datum
+Datum fit nihil
+scribe Datum"#;
+        assert_eq!(run(source).unwrap(), "quadraginta\nverum\nnihil\n");
+    }
+
+    #[test]
+    fn fit_genus_explicite_declaratum_servat() {
+        let conflict = run("Aetas numerus sit 40\nAetas fit \"quadraginta\"").unwrap_err();
         assert!(conflict.message.contains("Conflictus generis"));
         assert!(conflict.message.contains("numerus"));
         assert!(conflict.message.contains("textus"));
@@ -225,6 +239,121 @@ alioquin
 finis"#;
 
         assert_eq!(run(source).unwrap(), "Activus\n");
+    }
+
+    #[test]
+    fn si_post_sit_valorem_rami_electi_reddit() {
+        let source = r#"Aetas sit 20
+Status sit si Aetas >= 18
+    "adultus"
+alioquin
+    "minor"
+finis
+scribe Status"#;
+
+        assert_eq!(run(source).unwrap(), "adultus\n");
+    }
+
+    #[test]
+    fn si_valorem_cum_sin_eligit() {
+        let source = r#"Puncta sit 75
+Status sit si Puncta >= 90
+    "optime"
+sin Puncta >= 60
+    "probatus"
+alioquin
+    "reprobatus"
+finis
+scribe Status"#;
+
+        assert_eq!(run(source).unwrap(), "probatus\n");
+    }
+
+    #[test]
+    fn si_post_sit_sine_alioquin_nihil_reddit() {
+        let source = r#"Aetas sit 10
+Status sit si Aetas >= 18
+    "adultus"
+finis
+scribe Status"#;
+
+        assert_eq!(run(source).unwrap(), "nihil\n");
+    }
+
+    #[test]
+    fn si_post_fit_valorem_novum_reddit() {
+        let source = r#"Activus sit falsum
+Status sit "ignotus"
+Status fit si Activus
+    "activus"
+alioquin
+    "inactivus"
+finis
+scribe Status"#;
+
+        assert_eq!(run(source).unwrap(), "inactivus\n");
+    }
+
+    #[test]
+    fn si_dynamicum_genera_diversa_reddere_potest() {
+        let source = r#"Datum sit si verum
+    "textus"
+alioquin
+    40
+finis
+scribe Datum
+
+Datum fit si falsum
+    "alius"
+alioquin
+    40
+finis
+scribe Datum"#;
+
+        assert_eq!(run(source).unwrap(), "textus\n40\n");
+    }
+
+    #[test]
+    fn si_genus_explicite_declaratum_omnes_ramos_probat() {
+        let source = r#"Aetas sit 20
+Status textus sit si Aetas >= 18
+    "adultus"
+alioquin
+    40
+finis"#;
+
+        let error = run(source).unwrap_err();
+        assert!(error.message.contains("Conflictus generis"));
+        assert!(error.message.contains("textus"));
+        assert!(error.message.contains("numerus"));
+    }
+
+    #[test]
+    fn si_genus_explicite_declaratum_nihil_accipit() {
+        let source = r#"Aetas sit 10
+Status textus sit si Aetas >= 18
+    "adultus"
+finis
+scribe Status
+Status fit "minor"
+scribe Status"#;
+
+        assert_eq!(run(source).unwrap(), "nihil\nminor\n");
+    }
+
+    #[test]
+    fn si_extra_sit_aut_fit_expressio_non_est() {
+        let scribe_error = run(r#"scribe si verum
+    "X"
+finis"#)
+        .unwrap_err();
+        assert!(scribe_error.message.contains("Expressio"));
+
+        let statement_error = run(r#"si verum
+    "X"
+finis"#)
+        .unwrap_err();
+        assert!(statement_error.message.contains("Praeceptum"));
     }
 
     #[test]
@@ -975,6 +1104,129 @@ finis"#;
     }
 
     #[test]
+    fn repete_post_sint_valores_mixtos_colligit_et_nihil_servat() {
+        let source = r#"Fontes sint 10 "Marcus" verum nihil
+Effectus sint repete per Fontes
+    Pars
+finis
+
+repete per Effectus
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
+    }
+
+    #[test]
+    fn repete_post_sint_intervallum_in_collectionem_convertit() {
+        let source = r#"Quadrata sint repete ab 1 ad 4
+    Pars * Pars
+finis
+
+repete per Quadrata
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "1\n4\n9\n16\n");
+    }
+
+    #[test]
+    fn repete_colligens_sine_effectu_nihil_reddit() {
+        let source = r#"ExNumero sint repete 0
+    1
+finis
+Fontes sint
+ExCollectione sint repete per Fontes
+    Pars
+finis
+ExNihil sint repete per nihil
+    Pars
+finis
+
+scribe ExNumero
+scribe ExCollectione
+scribe ExNihil"#;
+
+        assert_eq!(run(source).unwrap(), "nihil\nnihil\nnihil\n");
+    }
+
+    #[test]
+    fn praeteri_valorem_non_colligit_et_exi_effectum_partialem_servat() {
+        let source = r#"Numeri sint 1 2 3 4 5
+Selecta sint repete per Numeri
+    si Pars aequalis 2
+        praeteri
+    finis
+    si Pars aequalis 4
+        exi
+    finis
+    Pars
+finis
+
+repete per Selecta
+    scribe Pars
+finis
+
+Omissa sint repete per Numeri
+    praeteri
+    Pars
+finis
+scribe Omissa"#;
+
+        assert_eq!(run(source).unwrap(), "1\n3\nnihil\n");
+    }
+
+    #[test]
+    fn adde_collectionem_pluralem_ex_nihil_materializat() {
+        let source = r#"Effectus sint repete 0
+    1
+finis
+adde 7 ad Effectus
+
+repete per Effectus
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "7\n");
+
+        let error = run("Effectus sit nihil\nadde 7 ad Effectus").unwrap_err();
+        assert!(error.message.contains("pluralem"));
+        assert!(error.message.contains("sit"));
+    }
+
+    #[test]
+    fn fiunt_repete_collectionem_substituit_et_numerum_grammaticalem_servat() {
+        let source = r#"Numeri sint 1 2
+Numeri fiunt repete ab 3 ad 4
+    Pars * 10
+finis
+
+repete per Numeri
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "30\n40\n");
+
+        let error = run(r#"Effectus sint repete 0
+    1
+finis
+Effectus fit 4"#)
+        .unwrap_err();
+        assert!(error.message.contains("fiunt"));
+    }
+
+    #[test]
+    fn repete_per_nihil_nullam_iterationem_facit() {
+        let source = r#"Vacuum sit nihil
+repete per Vacuum
+    scribe "Numquam"
+finis
+scribe "Finis""#;
+
+        assert_eq!(run(source).unwrap(), "Finis\n");
+    }
+
+    #[test]
     fn in_valores_primitivos_in_collectione_invenit() {
         let source = r#"Mixta sint 10 "Marcus" verum nihil
 Nomen sit "Marcus"
@@ -1141,36 +1393,42 @@ Vacuum sit nihil"#;
                     name: "Aetas".into(),
                     initializer: Expression::Literal(Value::Numerus(40.0)),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 1,
                 },
                 Statement::Declaration {
                     name: "Temperatura".into(),
                     initializer: Expression::Literal(Value::Numerus(36.5)),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 2,
                 },
                 Statement::Declaration {
                     name: "Nomen".into(),
                     initializer: Expression::Literal(Value::Textus("Marcus".into())),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 3,
                 },
                 Statement::Declaration {
                     name: "Activus".into(),
                     initializer: Expression::Literal(Value::Veritas(true)),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 4,
                 },
                 Statement::Declaration {
                     name: "Absens".into(),
                     initializer: Expression::Literal(Value::Veritas(false)),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 5,
                 },
                 Statement::Declaration {
                     name: "Vacuum".into(),
                     initializer: Expression::Literal(Value::Nihil),
                     expected_type: None,
+                    number: GrammaticalNumber::Singular,
                     line: 6,
                 },
             ]
@@ -1201,17 +1459,19 @@ Vacuum sit nihil"#;
     }
 
     #[test]
-    fn explizite_typangaben_erzeugen_dieselbe_ast_repraesentation() {
+    fn explizite_typangaben_in_ast_servantur() {
         let declarations = [
-            ("Aetas sit 40", "Aetas numerus sit 40"),
-            ("Nomen sit \"Marcus\"", "Nomen textus sit \"Marcus\""),
-            ("Activus sit verum", "Activus veritas sit verum"),
+            ("Aetas numerus sit 40", DataType::Numerus),
+            ("Nomen textus sit \"Marcus\"", DataType::Textus),
+            ("Activus veritas sit verum", DataType::Veritas),
         ];
 
-        for (inferred, explicit) in declarations {
-            let inferred_ast = parse(lex(inferred).unwrap()).unwrap();
-            let explicit_ast = parse(lex(explicit).unwrap()).unwrap();
-            assert_eq!(explicit_ast, inferred_ast);
+        for (source, expected) in declarations {
+            let ast = parse(lex(source).unwrap()).unwrap();
+            let Statement::Declaration { expected_type, .. } = &ast[0] else {
+                unreachable!();
+            };
+            assert_eq!(*expected_type, Some(expected));
         }
     }
 
@@ -1220,7 +1480,6 @@ Vacuum sit nihil"#;
         let conflicts = [
             ("Aetas numerus sit \"quadraginta\"", "numerus", "textus"),
             ("Nomen textus sit 40", "textus", "numerus"),
-            ("Activus veritas sit nihil", "veritas", "nihil"),
         ];
 
         for (source, expected, actual) in conflicts {
@@ -1229,6 +1488,18 @@ Vacuum sit nihil"#;
             assert!(error.message.contains(expected));
             assert!(error.message.contains(actual));
         }
+    }
+
+    #[test]
+    fn nihil_cum_genere_explicito_licet_et_genus_servatur() {
+        let source = r#"Nomen textus sit nihil
+scribe Nomen
+Nomen fit "Marcus"
+scribe Nomen
+Nomen fit nihil
+scribe Nomen"#;
+
+        assert_eq!(run(source).unwrap(), "nihil\nMarcus\nnihil\n");
     }
 
     #[test]

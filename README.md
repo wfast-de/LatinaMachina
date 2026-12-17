@@ -11,13 +11,14 @@ executed directly; they are not currently compiled into native executables.
 The language currently supports:
 
 - output with `scribe`;
-- inferred and explicit data declarations with `sit`;
-- type-safe reassignment with `fit`;
+- dynamic and explicitly typed data declarations with `sit`;
+- reassignment with `fit`, including conditional values;
 - `numerus`, `textus`, `veritas`, `nihil`, and collections;
 - conditional branches with `si`, `sin`, and `alioquin`;
 - arithmetic expressions with `+`, `-`, `*`, `/`, unary `-`, and parentheses;
 - comparisons and the logical operators `et`, `vel`, `aut`, and `non`;
 - fixed repetitions, inclusive number ranges, and collection iteration;
+- contextual collecting loops after `sint` and `fiunt`;
 - nested blocks and access to current and prior loop values;
 - collection construction and mutation with `sint`, `fiunt`, and `adde`;
 - loop control with `praeteri` and `exi`.
@@ -72,7 +73,21 @@ Nomen textus sit "Marcus"
 Activus veritas sit verum
 ```
 
-Declarations accept literals, existing data references, and active loop values.
+Declarations accept literals, existing data references, active loop values, and
+expressions. Without an explicit type annotation, the value is dynamic and may
+later change its type. An explicit annotation keeps the declared type:
+
+```text
+Datum sit 40
+Datum fit "quadraginta"
+
+Aetas numerus sit 40
+Aetas fit 41
+```
+
+`nihil` represents the temporary absence of a value and is allowed even when a
+type was declared explicitly.
+
 Collections use the plural `sint` ("let them be"):
 
 ```text
@@ -90,8 +105,9 @@ Aetas sit 40
 Aetas fit 41
 ```
 
-The data must already exist and the new value must have the same type. This
-makes declaration, change, and comparison distinct:
+The data must already exist. Dynamically declared data may change type; an
+explicitly declared type is checked on every reassignment. This makes
+declaration, change, and comparison distinct:
 
 ```text
 Aetas sit 40
@@ -122,6 +138,34 @@ aliases. The grammatical system is:
 | --- | --- | --- |
 | declaration | `sit` | `sint` |
 | reassignment | `fit` | `fiunt` |
+
+## Conditional values
+
+`si` produces a value only when it occurs directly after `sit` or `fit`:
+
+```text
+Aetas sit 20
+Status sit si Aetas >= 18
+    "adultus"
+alioquin
+    "minor"
+finis
+scribe Status
+```
+
+The selected branch becomes the new value. `sin` is supported as usual. If
+`alioquin` is absent and no condition matches, the result is `nihil`:
+
+```text
+Status textus sit si Aetas >= 18
+    "adultus"
+finis
+```
+
+With an explicit type annotation, every possible branch is checked before the
+condition is evaluated. `nihil` remains valid as an absent value. Outside a
+`sit` or `fit` value position, `si` remains a normal control statement and does
+not produce a value.
 
 ## Arithmetic expressions
 
@@ -157,6 +201,52 @@ finis
 
 Division produces floating-point results. Division by zero and non-finite
 results are language errors.
+
+## Collecting loops
+
+Directly after plural `sint` or `fiunt`, `repete` collects the value of the
+last expression from every completed iteration:
+
+```text
+Quadrata sint repete ab 1 ad 5
+    Pars * Pars
+finis
+
+Quadrata fiunt repete ab 6 ad 8
+    Pars * Pars
+finis
+```
+
+This contextual form is available for fixed counts, inclusive ranges, and
+collections. A standalone `repete` remains a control statement and does not
+create a collection. Collected elements may have different types, and an
+explicitly produced `nihil` is retained as a normal element:
+
+```text
+Fontes sint 10 "Marcus" verum nihil
+Copia sint repete per Fontes
+    Pars
+finis
+```
+
+`praeteri` skips the current element, while `exi` stops and returns everything
+collected so far. If no element was collected—because there were no iterations
+or every iteration used `praeteri`—the overall result is `nihil`, not an empty
+collection. `repete per nihil` consequently performs zero iterations.
+
+The interpreter remembers that a value declared with `sint` is plural even
+while its current value is `nihil`. Therefore `adde` materializes its collection
+when the first element is added:
+
+```text
+Effectus sint repete 0
+    1
+finis
+
+adde 7 ad Effectus
+```
+
+The same operation remains invalid for a singular value declared with `sit`.
 
 ## Conditions and logical operators
 
