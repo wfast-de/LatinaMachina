@@ -12,11 +12,9 @@ scribe Nomen
 
 si Aetas aequalis 41 et Nomen aequalis "Julia"
     scribe "Mutationes rectae sunt"
-finis
 
 Numeri sint 1 2 3
 Numeri fiunt 10 20 30
 
 repete per Numeri
     scribe Pars
-finis

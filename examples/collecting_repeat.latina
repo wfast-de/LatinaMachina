@@ -2,32 +2,24 @@ Fontes sint 1 2 3 4 5
 
 Quadrata sint repete per Fontes
     Pars * Pars
-finis
 
 repete per Quadrata
     scribe Pars
-finis
 
 Selecta sint repete per Fontes
     si Pars aequalis 2
         praeteri
-    finis
     si Pars aequalis 5
         exi
-    finis
     Pars
-finis
 
 repete per Selecta
     scribe Pars
-finis
 
 Vacua sint repete 0
     1
-finis
 scribe Vacua
 
 adde 7 ad Vacua
 repete per Vacua
     scribe Pars
-finis

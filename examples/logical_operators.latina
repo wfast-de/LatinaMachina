@@ -6,20 +6,15 @@ Gesperrt sit falsum
 
 si Adultus et Activus
     scribe "Adult and active"
-finis
 
 si Administrator vel Moderator
     scribe "At least one role is active"
-finis
 
 si Administrator aut Moderator
     scribe "Exactly one role is active"
-finis
 
 si non Gesperrt
     scribe "Account is not blocked"
-finis
 
 si Adultus et Activus vel Administrator
     scribe "et is evaluated before vel"
-finis

@@ -101,7 +101,7 @@ repete 1
     Nomen sit "interius"
     Nomen fit "mutatum"
     scribe Nomen
-finis
+
 
 scribe Nomen"#;
 
@@ -115,12 +115,12 @@ Numeri fiunt 10 20
 
 repete per Numeri
     scribe Pars
-finis
+
 
 Numeri fiunt
 repete per Numeri
     scribe "Numquam"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "10\n20\n");
 }
@@ -140,7 +140,7 @@ fn fit_et_fiunt_numerum_grammaticalem_servant() {
 
 #[test]
 fn repete_wiederholt_einen_block() {
-    let source = "repete 3\n    scribe \"Salve\"\nfinis";
+    let source = "repete 3\n    scribe \"Salve\"";
     assert_eq!(run(source).unwrap(), "Salve\nSalve\nSalve\n");
 }
 
@@ -150,7 +150,7 @@ fn si_fuehrt_einen_zutreffenden_zweig_aus() {
 
 si Aetas > 18
     scribe "Adultus"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "Adultus\n");
 }
@@ -169,7 +169,7 @@ sin Aetas >= 13
     scribe "Iuvenis"
 alioquin
     scribe "Infans"
-finis"#
+"#
         )
     };
 
@@ -189,10 +189,10 @@ si Aetas >= 18
         scribe "Activus"
     alioquin
         scribe "Inactivus"
-    finis
+
 alioquin
     scribe "Minor"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "Activus\n");
 }
@@ -204,7 +204,7 @@ Status sit si Aetas >= 18
     "adultus"
 alioquin
     "minor"
-finis
+
 scribe Status"#;
 
     assert_eq!(run(source).unwrap(), "adultus\n");
@@ -216,10 +216,43 @@ fn si_in_omni_parte_expressionis_assignatae_adhiberi_potest() {
     2
 alioquin
     3
-finis
+
 scribe A"#;
 
     assert_eq!(run(source).unwrap(), "3\n");
+}
+
+#[test]
+fn si_valorem_totum_in_una_linea_reddere_potest() {
+    let source = r#"Primus sit si verum 2 alioquin 3
+Secundus sit si falsum 2 alioquin 3
+Tertius sit si falsum 1 sin verum 2 alioquin 3
+Quartus sit si falsum 5
+
+scribe Primus
+scribe Secundus
+scribe Tertius
+scribe Quartus"#;
+
+    assert_eq!(run(source).unwrap(), "2\n3\n2\nnihil\n");
+}
+
+#[test]
+fn finis_non_est_verbum_reservatum() {
+    let error = run("finis").unwrap_err();
+    assert!(error.message.contains("Verbum reservatum ignotum"));
+}
+
+#[test]
+fn indentatio_pythonica_spatia_consistentia_requirit() {
+    let tabs = run("repete 1\n\tscribe \"X\"").unwrap_err();
+    assert!(tabs.message.contains("Tabulatio"));
+
+    let inconsistent = run("repete 1\n    scribe \"X\"\n  scribe \"Y\"").unwrap_err();
+    assert!(inconsistent.message.contains("Indentatio"));
+
+    let two_spaces = run("repete 1\n  scribe \"X\"").unwrap();
+    assert_eq!(two_spaces, "X\n");
 }
 
 #[test]
@@ -231,7 +264,7 @@ sin Puncta >= 60
     "probatus"
 alioquin
     "reprobatus"
-finis
+
 scribe Status"#;
 
     assert_eq!(run(source).unwrap(), "probatus\n");
@@ -242,7 +275,7 @@ fn si_post_sit_sine_alioquin_nihil_reddit() {
     let source = r#"Aetas sit 10
 Status sit si Aetas >= 18
     "adultus"
-finis
+
 scribe Status"#;
 
     assert_eq!(run(source).unwrap(), "nihil\n");
@@ -256,7 +289,7 @@ Status fit si Activus
     "activus"
 alioquin
     "inactivus"
-finis
+
 scribe Status"#;
 
     assert_eq!(run(source).unwrap(), "inactivus\n");
@@ -268,14 +301,14 @@ fn si_dynamicum_genera_diversa_reddere_potest() {
     "textus"
 alioquin
     40
-finis
+
 scribe Datum
 
 Datum fit si falsum
     "alius"
 alioquin
     40
-finis
+
 scribe Datum"#;
 
     assert_eq!(run(source).unwrap(), "textus\n40\n");
@@ -288,7 +321,7 @@ Status textus sit si Aetas >= 18
     "adultus"
 alioquin
     40
-finis"#;
+"#;
 
     let error = run(source).unwrap_err();
     assert!(error.message.contains("Conflictus generis"));
@@ -301,7 +334,7 @@ fn si_genus_explicite_declaratum_nihil_accipit() {
     let source = r#"Aetas sit 10
 Status textus sit si Aetas >= 18
     "adultus"
-finis
+
 scribe Status
 Status fit "minor"
 scribe Status"#;
@@ -313,13 +346,13 @@ scribe Status"#;
 fn si_extra_sit_aut_fit_expressio_non_est() {
     let scribe_error = run(r#"scribe si verum
     "X"
-finis"#)
+"#)
     .unwrap_err();
     assert!(scribe_error.message.contains("Expressio"));
 
     let statement_error = run(r#"si verum
     "X"
-finis"#)
+"#)
     .unwrap_err();
     assert!(statement_error.message.contains("Praeceptum"));
 }
@@ -329,7 +362,7 @@ fn conditio_debet_esse_veritas() {
     let source = r#"Aetas sit 20
 si Aetas
     scribe "Numquam"
-finis"#;
+"#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("veritas"));
     assert!(error.message.contains("numerus"));
@@ -340,7 +373,7 @@ fn comparationes_requirunt_numeros() {
     let source = r#"Nomen sit "Marcus"
 si Nomen > 1
     scribe "Numquam"
-finis"#;
+"#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("Comparatio"));
     assert!(error.message.contains("textus"));
@@ -373,7 +406,7 @@ fn omnes_operatores_comparationis_operantur() {
     scribe "verum"
 alioquin
     scribe "falsum"
-finis"#
+"#
         );
         let expected_output = if expected { "verum\n" } else { "falsum\n" };
         assert_eq!(run(&source).unwrap(), expected_output, "{comparison}");
@@ -432,11 +465,11 @@ Finis sit 5
 
 si 2 + 3 * 4 aequalis 14
     scribe "prioritas"
-finis
+
 
 repete ab Initium + 1 ad Finis - 1
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "prioritas\n2\n3\n4\n");
 }
@@ -448,7 +481,7 @@ adde 20 / 2 + 1 ad Numeri
 
 repete per Numeri
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "2\n10\n11\n");
 }
@@ -505,7 +538,7 @@ fn omnes_operatores_logici_operantur() {
     scribe "verum"
 alioquin
     scribe "falsum"
-finis"#
+"#
         );
         let expected_output = if expected { "verum\n" } else { "falsum\n" };
         assert_eq!(run(&source).unwrap(), expected_output, "{condition}");
@@ -522,16 +555,16 @@ Gesperrt sit falsum
 
 si Aetas >= 18 et Activus
     scribe "et"
-finis
+
 si Administrator vel Moderator
     scribe "vel"
-finis
+
 si Administrator aut Moderator
     scribe "aut"
-finis
+
 si non Gesperrt
     scribe "non"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "et\nvel\naut\nnon\n");
 }
@@ -540,13 +573,13 @@ finis"#;
 fn prioritas_operatorum_logicorum_definita_est() {
     let source = r#"si verum aut verum et falsum
     scribe "et ante aut"
-finis
+
 si falsum aut verum vel verum aut verum
     scribe "aut ante vel"
-finis
+
 si non falsum et verum
     scribe "non ante et"
-finis"#;
+"#;
 
     assert_eq!(
         run(source).unwrap(),
@@ -558,14 +591,14 @@ finis"#;
 fn et_et_vel_partem_dextram_breviter_circumeunt() {
     let source = r#"si falsum et Ignota
     scribe "Numquam"
-finis
+
 si verum vel Ignota
     scribe "breviter"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "breviter\n");
 
-    let error = run("si verum aut Ignota\nfinis").unwrap_err();
+    let error = run("si verum aut Ignota\n    scribe \"X\"").unwrap_err();
     assert!(error.message.contains("Ignota"));
     assert!(error.message.contains("non declarata"));
 }
@@ -578,7 +611,7 @@ fn operatores_logici_veritatem_requirunt() {
         ("verum aut 1", "aut", "numerus"),
         ("non 1", "non", "numerus"),
     ] {
-        let source = format!("si {condition}\nfinis");
+        let source = format!("si {condition}\n    scribe \"X\"");
         let error = run(&source).unwrap_err();
         assert!(error.message.contains("Operatio logica"), "{condition}");
         assert!(error.message.contains(operator), "{condition}");
@@ -595,16 +628,16 @@ Vacuum sit nihil
 
 si Nomen aequalis "Marcus"
     scribe "textus"
-finis
+
 si Activus aequalis verum
     scribe "veritas"
-finis
+
 si Vacuum aequalis nihil
     scribe "nihil"
-finis
+
 si Nomen inaequalis "Julia"
     scribe "inaequalis"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "textus\nveritas\nnihil\ninaequalis\n");
 }
@@ -613,7 +646,7 @@ finis"#;
 fn aequalis_genera_diversa_reicit() {
     let error = run(r#"si 1 aequalis "1"
     scribe "Numquam"
-finis"#)
+"#)
     .unwrap_err();
     assert!(error.message.contains("genera eadem"));
     assert!(error.message.contains("numerus"));
@@ -624,20 +657,20 @@ finis"#)
 fn signa_aequalitatis_et_inaequalitatis_permittuntur() {
     let source = r#"si 1 == 1
     scribe "aequalis"
-finis
+
 si 1 != 2
     scribe "inaequalis"
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "aequalis\ninaequalis\n");
 }
 
 #[test]
 fn syntax_conditionalis_invalida_reicitur() {
-    let sin_extra = run("sin verum\n    scribe \"X\"\nfinis").unwrap_err();
+    let sin_extra = run("sin verum\n    scribe \"X\"").unwrap_err();
     assert!(sin_extra.message.contains("sin"));
 
-    let alioquin_extra = run("alioquin\n    scribe \"X\"\nfinis").unwrap_err();
+    let alioquin_extra = run("alioquin\n    scribe \"X\"").unwrap_err();
     assert!(alioquin_extra.message.contains("alioquin"));
 
     let repeated_alioquin = run(r#"si falsum
@@ -646,7 +679,7 @@ alioquin
     scribe "B"
 alioquin
     scribe "C"
-finis"#)
+"#)
     .unwrap_err();
     assert!(repeated_alioquin.message.contains("alioquin"));
 
@@ -656,12 +689,12 @@ alioquin
     scribe "B"
 sin verum
     scribe "C"
-finis"#)
+"#)
     .unwrap_err();
     assert!(sin_after_alioquin.message.contains("sin"));
 
-    let missing_finis = run("si verum\n    scribe \"X\"").unwrap_err();
-    assert!(missing_finis.message.contains("finis"));
+    let missing_indentation = run("si verum\nscribe \"X\"").unwrap_err();
+    assert!(missing_indentation.message.contains("indent"));
 }
 
 #[test]
@@ -670,7 +703,7 @@ fn alias_ist_keine_alternative_zu_alioquin() {
     scribe "A"
 alias
     scribe "B"
-finis"#)
+"#)
     .unwrap_err();
     assert!(error.message.contains("alias"));
     assert!(error.message.contains("Verbum reservatum ignotum"));
@@ -680,7 +713,7 @@ finis"#)
 fn repete_per_intervallum_utrosque_terminos_includit() {
     let source = r#"repete ab 0 ad 10
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
 }
 
@@ -692,7 +725,7 @@ Terminus sit 5
 repete ab Initium ad Terminus
     Terminus sit 100
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "2\n3\n4\n5\n");
 }
 
@@ -700,7 +733,7 @@ finis"#;
 fn repete_per_intervallum_vacuum_est_si_initium_maius_est() {
     let source = r#"repete ab 5 ad 2
     scribe "Numquam"
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "");
 }
 
@@ -710,8 +743,8 @@ fn pars_et_pars_prior_relative_ad_ansam_innermost_referunt() {
     repete ab 10 ad 11
         scribe Pars prior
         scribe Pars
-    finis
-finis"#;
+
+"#;
     assert_eq!(run(source).unwrap(), "1\n10\n1\n11\n2\n10\n2\n11\n");
 }
 
@@ -722,9 +755,9 @@ fn pars_prior_semper_unum_gradum_exteriorem_significat() {
         repete ab 100 ad 100
             scribe Pars
             scribe Pars prior
-        finis
-    finis
-finis"#;
+
+
+"#;
     assert_eq!(run(source).unwrap(), "100\n10\n");
 }
 
@@ -733,14 +766,14 @@ fn praeteri_et_exi_in_intervallo_operantur() {
     let source = r#"repete ab 0 ad 10
     si Pars aequalis 5
         praeteri
-    finis
+
 
     si Pars aequalis 8
         exi
-    finis
+
 
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n6\n7\n");
 }
 
@@ -750,14 +783,14 @@ fn praeteri_et_exi_in_repete_simplici_operantur() {
     scribe "ante"
     praeteri
     scribe "post"
-finis"#;
+"#;
     assert_eq!(run(continue_source).unwrap(), "ante\nante\nante\n");
 
     let break_source = r#"repete 3
     scribe "semel"
     exi
     scribe "numquam"
-finis"#;
+"#;
     assert_eq!(run(break_source).unwrap(), "semel\n");
 }
 
@@ -768,12 +801,12 @@ fn praeteri_et_exi_in_collectione_operantur() {
 repete per Numeri
     si Pars aequalis 2
         praeteri
-    finis
+
     si Pars aequalis 4
         exi
-    finis
+
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "1\n3\n");
 }
 
@@ -783,11 +816,11 @@ fn exi_tantum_ansam_innermost_relinquit() {
     repete ab 1 ad 3
         si Pars aequalis 2
             exi
-        finis
+
         scribe Pars
-    finis
+
     scribe "exterior pergit"
-finis"#;
+"#;
     assert_eq!(
         run(source).unwrap(),
         "1\nexterior pergit\n1\nexterior pergit\n"
@@ -801,11 +834,11 @@ fn exi_prior_ansam_superiorem_relinquit() {
     repete ab 1 ad 3
         si Pars aequalis 2
             exi prior
-        finis
+
         scribe Pars
-    finis
+
     scribe "numquam"
-finis
+
 scribe "post ansam""#;
     assert_eq!(run(source).unwrap(), "1\n1\npost ansam\n");
 }
@@ -817,11 +850,11 @@ fn praeteri_prior_iterationem_superiorem_proximam_incipit() {
     repete ab 1 ad 3
         si Pars aequalis 2
             praeteri prior
-        finis
+
         scribe Pars
-    finis
+
     scribe "numquam"
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "1\n1\n2\n1\n3\n1\n");
 }
 
@@ -835,11 +868,11 @@ fn praeteri_et_exi_extra_ansam_reiciuntur() {
     assert!(break_error.message.contains("exi"));
     assert!(break_error.message.contains("extra ansam"));
 
-    let prior_continue = run("repete 1\n    praeteri prior\nfinis").unwrap_err();
+    let prior_continue = run("repete 1\n    praeteri prior").unwrap_err();
     assert!(prior_continue.message.contains("praeteri prior"));
     assert!(prior_continue.message.contains("ansam superiorem"));
 
-    let prior_break = run("repete 1\n    exi prior\nfinis").unwrap_err();
+    let prior_break = run("repete 1\n    exi prior").unwrap_err();
     assert!(prior_break.message.contains("exi prior"));
     assert!(prior_break.message.contains("ansam superiorem"));
 
@@ -851,7 +884,7 @@ fn praeteri_et_exi_extra_ansam_reiciuntur() {
 fn praeteri_et_exi_parametros_non_accipiunt() {
     let error = run(r#"repete 1
     praeteri 1
-finis"#)
+"#)
     .unwrap_err();
     assert!(error.message.contains("Praeceptum"));
 }
@@ -861,7 +894,7 @@ fn termini_intervalli_debent_esse_numeri() {
     let invalid_start = run(r#"Initium sit "zero"
 repete ab Initium ad 2
     scribe Pars
-finis"#)
+"#)
     .unwrap_err();
     assert!(invalid_start.message.contains("initialis"));
     assert!(invalid_start.message.contains("numerus"));
@@ -870,7 +903,7 @@ finis"#)
     let invalid_end = run(r#"Terminus sit falsum
 repete ab 0 ad Terminus
     scribe Pars
-finis"#)
+"#)
     .unwrap_err();
     assert!(invalid_end.message.contains("finalis"));
     assert!(invalid_end.message.contains("veritas"));
@@ -888,7 +921,7 @@ fn pars_extra_intervallum_et_assignatio_ad_pars_reiciuntur() {
 
     let inactive_level = run(r#"repete ab 0 ad 0
     scribe Pars prior
-finis"#)
+"#)
     .unwrap_err();
     assert!(inactive_level.message.contains("ansam superiorem"));
 }
@@ -898,9 +931,9 @@ fn pars_interior_post_exitum_iterationis_non_adest() {
     let error = run(r#"repete ab 0 ad 0
     repete ab 0 ad 0
         scribe Pars prior
-    finis
+
     scribe Pars prior
-finis"#)
+"#)
     .unwrap_err();
     assert!(error.message.contains("ansam superiorem"));
 }
@@ -923,19 +956,19 @@ fn omnia_nomina_pars_reservata_sunt() {
 fn syntax_intervalli_invalida_reicitur() {
     let missing_ad = run(r#"repete ab 0 2
     scribe Pars
-finis"#)
+"#)
     .unwrap_err();
     assert!(missing_ad.message.contains("ad"));
 
     let obsolete_usque = run(r#"repete ab 0 usque ad 2
     scribe Pars
-finis"#)
+"#)
     .unwrap_err();
     assert!(obsolete_usque.message.contains("usque"));
     assert!(obsolete_usque.message.contains("Verbum reservatum ignotum"));
 
-    let missing_finis = run("repete ab 0 ad 2\n    scribe Pars").unwrap_err();
-    assert!(missing_finis.message.contains("finis"));
+    let missing_indentation = run("repete ab 0 ad 2\nscribe Pars").unwrap_err();
+    assert!(missing_indentation.message.contains("indent"));
 }
 
 #[test]
@@ -944,7 +977,7 @@ fn sint_creat_collectionem_et_repete_per_servat_ordinem() {
 
 repete per Numeri
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n");
 }
 
@@ -954,7 +987,7 @@ fn repete_per_collectionem_textuum_percurrit() {
 
 repete per Nomina
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "Marcus\nJulia\nAnna\n");
 }
 
@@ -966,7 +999,7 @@ repete per Nomina
     CurrentIndex numerus sit Index
     scribe CurrentIndex
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "0\nMarcus\n1\nJulia\n2\nAnna\n");
 }
 
@@ -977,8 +1010,8 @@ fn index_in_condicione_adhiberi_potest() {
 repete per Nomina
     si Index == 1
         scribe Pars
-    finis
-finis"#;
+
+"#;
     assert_eq!(run(source).unwrap(), "Julia\n");
 }
 
@@ -990,7 +1023,7 @@ Numeri sint Primus Secundus 30
 
 repete per Numeri
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n");
 }
 
@@ -1000,7 +1033,7 @@ fn collectio_vacua_nullam_iterationem_facit() {
 
 repete per Vacua
     scribe "Numquam"
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "");
 }
 
@@ -1016,7 +1049,7 @@ adde nihil ad Collecta
 
 repete per Collecta
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
 }
 
@@ -1029,14 +1062,14 @@ Indices sint
 repete per Fontes
     adde Pars ad Valores
     adde Index ad Indices
-finis
+
 
 repete per Valores
     scribe Pars
-finis
+
 repete per Indices
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n0\n1\n2\n");
 }
 
@@ -1049,7 +1082,7 @@ adde 2 ad Originalia
 
 repete per Copia
     scribe Pars
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "1\n");
 }
 
@@ -1076,11 +1109,11 @@ fn repete_post_sint_valores_mixtos_colligit_et_nihil_servat() {
     let source = r#"Fontes sint 10 "Marcus" verum nihil
 Effectus sint repete per Fontes
     Pars
-finis
+
 
 repete per Effectus
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
 }
@@ -1089,11 +1122,11 @@ finis"#;
 fn repete_post_sint_intervallum_in_collectionem_convertit() {
     let source = r#"Quadrata sint repete ab 1 ad 4
     Pars * Pars
-finis
+
 
 repete per Quadrata
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "1\n4\n9\n16\n");
 }
@@ -1102,14 +1135,14 @@ finis"#;
 fn repete_colligens_sine_effectu_nihil_reddit() {
     let source = r#"ExNumero sint repete 0
     1
-finis
+
 Fontes sint
 ExCollectione sint repete per Fontes
     Pars
-finis
+
 ExNihil sint repete per nihil
     Pars
-finis
+
 
 scribe ExNumero
 scribe ExCollectione
@@ -1124,21 +1157,21 @@ fn praeteri_valorem_non_colligit_et_exi_effectum_partialem_servat() {
 Selecta sint repete per Numeri
     si Pars aequalis 2
         praeteri
-    finis
+
     si Pars aequalis 4
         exi
-    finis
+
     Pars
-finis
+
 
 repete per Selecta
     scribe Pars
-finis
+
 
 Omissa sint repete per Numeri
     praeteri
     Pars
-finis
+
 scribe Omissa"#;
 
     assert_eq!(run(source).unwrap(), "1\n3\nnihil\n");
@@ -1148,12 +1181,12 @@ scribe Omissa"#;
 fn adde_collectionem_pluralem_ex_nihil_materializat() {
     let source = r#"Effectus sint repete 0
     1
-finis
+
 adde 7 ad Effectus
 
 repete per Effectus
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "7\n");
 
@@ -1167,17 +1200,17 @@ fn fiunt_repete_collectionem_substituit_et_numerum_grammaticalem_servat() {
     let source = r#"Numeri sint 1 2
 Numeri fiunt repete ab 3 ad 4
     Pars * 10
-finis
+
 
 repete per Numeri
     scribe Pars
-finis"#;
+"#;
 
     assert_eq!(run(source).unwrap(), "30\n40\n");
 
     let error = run(r#"Effectus sint repete 0
     1
-finis
+
 Effectus fit 4"#)
     .unwrap_err();
     assert!(error.message.contains("fiunt"));
@@ -1188,7 +1221,7 @@ fn repete_per_nihil_nullam_iterationem_facit() {
     let source = r#"Vacuum sit nihil
 repete per Vacuum
     scribe "Numquam"
-finis
+
 scribe "Finis""#;
 
     assert_eq!(run(source).unwrap(), "Finis\n");
@@ -1201,16 +1234,16 @@ Nomen sit "Marcus"
 
 si 10 in Mixta
     scribe "numerus"
-finis
+
 si Nomen in Mixta
     scribe "textus"
-finis
+
 si verum in Mixta
     scribe "veritas"
-finis
+
 si nihil in Mixta
     scribe "nihil"
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "numerus\ntextus\nveritas\nnihil\n");
 }
 
@@ -1223,12 +1256,12 @@ si 99 in Numeri
     scribe "Numquam"
 alioquin
     scribe "absens"
-finis
+
 si 1 in Vacua
     scribe "Numquam"
 alioquin
     scribe "vacua"
-finis"#;
+"#;
     assert_eq!(run(source).unwrap(), "absens\nvacua\n");
 }
 
@@ -1237,7 +1270,7 @@ fn in_collectionem_ad_dextram_et_valorem_primitivum_requirit() {
     let not_collection = run(r#"Aetas sit 20
 si 20 in Aetas
     scribe "Numquam"
-finis"#)
+"#)
     .unwrap_err();
     assert!(not_collection.message.contains("'in'"));
     assert!(not_collection.message.contains("collectionem ad dextram"));
@@ -1247,7 +1280,7 @@ finis"#)
 Externa sint Interna
 si Interna in Externa
     scribe "Numquam"
-finis"#)
+"#)
     .unwrap_err();
     assert!(collection_on_left.message.contains("'in'"));
     assert!(collection_on_left.message.contains("valorem primitivum"));
@@ -1262,8 +1295,8 @@ repete per Numeri
     repete per Nomina
         scribe Pars prior
         scribe Pars
-    finis
-finis"#;
+
+"#;
     assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");
 }
 
@@ -1276,8 +1309,8 @@ repete per Numeri
     repete per Nomina
         scribe Index prior
         scribe Index
-    finis
-finis"#;
+
+"#;
     assert_eq!(run(source).unwrap(), "0\n0\n0\n1\n1\n0\n1\n1\n");
 }
 
@@ -1293,7 +1326,7 @@ fn index_reservatus_et_solo_in_collectionibus_adest() {
 
     let range = run(r#"repete ab 0 ad 1
     scribe Index
-finis"#)
+"#)
     .unwrap_err();
     assert!(range.message.contains("Index"));
     assert!(range.message.contains("extra iterationem collectionis"));
@@ -1301,7 +1334,7 @@ finis"#)
     let missing_prior = run(r#"Numeri sint 1
 repete per Numeri
     scribe Index prior
-finis"#)
+"#)
     .unwrap_err();
     assert!(missing_prior.message.contains("Index prior"));
     assert!(missing_prior.message.contains("superiorem"));
@@ -1313,7 +1346,7 @@ fn repete_per_valorem_non_iterabilem_reicit() {
 
 repete per Aetas
     scribe Pars
-finis"#;
+"#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("iterabilem"));
     assert!(error.message.contains("numerus"));
@@ -1335,8 +1368,8 @@ fn verschachtelte_repete_bloecke_werden_korrekt_ausgefuehrt() {
     scribe "Salve"
     repete 2
         scribe "Mundus"
-    finis
-finis
+
+
 
 scribe "Finis""#;
     let expected = "Salve\nMundus\nMundus\nSalve\nMundus\nMundus\nSalve\nMundus\nMundus\nFinis\n";
@@ -1537,9 +1570,9 @@ fn integer_und_littera_sind_keine_datentypen() {
 }
 
 #[test]
-fn fehlendes_finis_wird_gemeldet() {
+fn block_ohne_indentation_wird_gemeldet() {
     let error = run("repete 2\nscribe \"Salve\"").unwrap_err();
-    assert!(error.message.contains("finis"));
+    assert!(error.message.contains("indent"));
 }
 
 #[test]

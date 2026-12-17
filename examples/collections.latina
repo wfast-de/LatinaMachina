@@ -6,31 +6,24 @@ scribe "=== Number collection ==="
 repete per Numbers
     scribe Index
     scribe Pars
-finis
 
 scribe "=== Text collection ==="
 repete per Names
     scribe Pars
-finis
 
 scribe "=== Empty collection ==="
 repete per Empty
     scribe "This line is never printed"
-finis
 
 scribe "=== Build a collection with adde ==="
 Selected sint
 repete per Numbers
     si Pars >= 20
         adde Pars ad Selected
-    finis
-finis
 repete per Selected
     scribe Pars
-finis
 si 20 in Selected
     scribe "Selected contains 20"
-finis
 
 scribe "=== Nested collections ==="
 repete per Numbers
@@ -39,10 +32,7 @@ repete per Numbers
         scribe Pars prior
         scribe Index
         scribe Pars
-    finis
-finis
 
 scribe "=== Inclusive number range ==="
 repete ab 0 ad 3
     scribe Pars
-finis

@@ -4,38 +4,29 @@ scribe "=== Range with praeteri and exi ==="
 repete ab 0 ad 10
     si Pars aequalis 5
         praeteri
-    finis
 
     si Pars aequalis 8
         exi
-    finis
 
     scribe Pars
-finis
 
 scribe "=== Collection with praeteri and exi ==="
 repete per Numbers
     si Pars aequalis 2
         praeteri
-    finis
 
     si Pars aequalis 5
         exi
-    finis
 
     scribe Pars
-finis
 
 scribe "=== exi affects only the innermost loop ==="
 repete ab 1 ad 2
     repete ab 1 ad 3
         si Pars aequalis 2
             exi
-        finis
 
         scribe Pars prior
         scribe Pars
-    finis
 
     scribe "Outer loop continues"
-finis

@@ -10,8 +10,6 @@ scribe Resultatum
 
 repete ab Initium + 1 ad Finis - 1
     scribe Pars * Factor
-finis
 
 si Resultatum aequalis 6 et Finis / Factor aequalis 3
     scribe "Computatio recta est"
-finis

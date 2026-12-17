@@ -12,7 +12,9 @@ pub(crate) enum TokenKind {
     Pars,
     Index,
     Prior,
-    Finis,
+    Newline,
+    Indent,
+    Dedent,
     Scribe,
     Si,
     Sin,
@@ -65,11 +67,73 @@ impl Token {
 
 pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
     let mut tokens = Vec::new();
+    let mut indentation_levels = vec![0];
+    let mut last_line = 1;
 
     for (line_index, line) in source.lines().enumerate() {
         let line_number = line_index + 1;
+        last_line = line_number;
         let characters: Vec<char> = line.chars().collect();
-        let mut position = 0;
+
+        if let Some(tab_position) = characters.iter().position(|character| *character == '\t') {
+            return Err(LanguageError::at(
+                line_number,
+                tab_position + 1,
+                tab_position + 1,
+                "Tabulatio non permittitur; spatia ad indentationem adhibe",
+            ));
+        }
+
+        if characters.iter().all(|character| character.is_whitespace()) {
+            continue;
+        }
+
+        let indentation = characters
+            .iter()
+            .take_while(|character| **character == ' ')
+            .count();
+        let current_indentation = *indentation_levels
+            .last()
+            .expect("gradus indentationis initialis semper adest");
+
+        if indentation > current_indentation {
+            indentation_levels.push(indentation);
+            tokens.push(Token {
+                kind: TokenKind::Indent,
+                line: line_number,
+                column: 1,
+                end_column: indentation,
+            });
+        } else if indentation < current_indentation {
+            while indentation
+                < *indentation_levels
+                    .last()
+                    .expect("gradus indentationis initialis semper adest")
+            {
+                indentation_levels.pop();
+                tokens.push(Token {
+                    kind: TokenKind::Dedent,
+                    line: line_number,
+                    column: indentation + 1,
+                    end_column: indentation + 1,
+                });
+            }
+
+            if indentation
+                != *indentation_levels
+                    .last()
+                    .expect("gradus indentationis initialis semper adest")
+            {
+                return Err(LanguageError::at(
+                    line_number,
+                    indentation + 1,
+                    indentation + 1,
+                    "Indentatio nullo gradui exteriori respondet",
+                ));
+            }
+        }
+
+        let mut position = indentation;
 
         while position < characters.len() {
             if characters[position].is_whitespace() {
@@ -161,7 +225,6 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "Pars" => TokenKind::Pars,
                 "Index" => TokenKind::Index,
                 "prior" => TokenKind::Prior,
-                "finis" => TokenKind::Finis,
                 "scribe" => TokenKind::Scribe,
                 "si" => TokenKind::Si,
                 "sin" => TokenKind::Sin,
@@ -193,6 +256,23 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 end_column: position,
             });
         }
+
+        tokens.push(Token {
+            kind: TokenKind::Newline,
+            line: line_number,
+            column: characters.len() + 1,
+            end_column: characters.len() + 1,
+        });
+    }
+
+    while indentation_levels.len() > 1 {
+        indentation_levels.pop();
+        tokens.push(Token {
+            kind: TokenKind::Dedent,
+            line: last_line,
+            column: 1,
+            end_column: 1,
+        });
     }
 
     Ok(tokens)

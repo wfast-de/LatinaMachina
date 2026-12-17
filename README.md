@@ -24,7 +24,10 @@ The language currently supports:
 - loop control with `praeteri` and `exi`.
 
 Keywords are lowercase and data identifiers begin with an uppercase letter.
-Names are case-sensitive. Indentation has no syntactic meaning.
+Names are case-sensitive. Like Python, indentation defines blocks. A block may
+use any positive number of spaces, but all statements at the same level must
+use exactly the same indentation. Tabs are not allowed. The former `finis`
+keyword no longer exists.
 
 Function declarations and user input are not defined yet.
 
@@ -39,11 +42,9 @@ si Aetas >= 18 et Activus
     scribe "Salve"
 alioquin
     scribe "Accessus negatus"
-finis
 
 repete ab 1 ad 3
     scribe Pars
-finis
 ```
 
 ## Data declarations
@@ -115,7 +116,6 @@ Aetas fit 41
 
 si Aetas aequalis 41
     scribe "Recte"
-finis
 ```
 
 - `sit` introduces the initial state;
@@ -146,11 +146,7 @@ aliases. The grammatical system is:
 
 ```text
 Aetas sit 20
-Status sit si Aetas >= 18
-    "adultus"
-alioquin
-    "minor"
-finis
+Status sit si Aetas >= 18 "adultus" alioquin "minor"
 scribe Status
 ```
 
@@ -160,7 +156,6 @@ The selected branch becomes the new value. `sin` is supported as usual. If
 ```text
 Status textus sit si Aetas >= 18
     "adultus"
-finis
 ```
 
 With an explicit type annotation, every possible branch is checked before the
@@ -172,14 +167,20 @@ Because the conditional form is an expression, it can also participate in a
 larger calculation:
 
 ```text
-A sit 1 + si verum
-    2
-alioquin
-    3
-finis
+A sit 1 + si verum 2 alioquin 3
 ```
 
 Here the condition yields `2`, so `A` becomes `3`.
+
+Conditional values may still be written across multiple indented lines when
+that is easier to read:
+
+```text
+Status sit si Aetas >= 18
+    "adultus"
+alioquin
+    "minor"
+```
 
 ## Arithmetic expressions
 
@@ -210,7 +211,6 @@ Finis sit 10
 
 repete ab Initium + 1 ad Finis - 1
     scribe Pars * 2
-finis
 ```
 
 Division produces floating-point results. Division by zero and non-finite
@@ -224,11 +224,9 @@ last expression from every completed iteration:
 ```text
 Quadrata sint repete ab 1 ad 5
     Pars * Pars
-finis
 
 Quadrata fiunt repete ab 6 ad 8
     Pars * Pars
-finis
 ```
 
 This contextual form is available for fixed counts, inclusive ranges, and
@@ -240,7 +238,6 @@ explicitly produced `nihil` is retained as a normal element:
 Fontes sint 10 "Marcus" verum nihil
 Copia sint repete per Fontes
     Pars
-finis
 ```
 
 `praeteri` skips the current element, while `exi` stops and returns everything
@@ -255,7 +252,6 @@ when the first element is added:
 ```text
 Effectus sint repete 0
     1
-finis
 
 adde 7 ad Effectus
 ```
@@ -276,15 +272,12 @@ Conditions may contain comparisons and four Latin logical operators:
 ```text
 si Aetas >= 18 et Activus
     scribe "Adult and active"
-finis
 
 si Administrator vel Moderator
     scribe "At least one role is active"
-finis
 
 si non Gesperrt
     scribe "Account is available"
-finis
 ```
 
 Operator precedence from strongest to weakest is unary `non` and `-`, `*` and

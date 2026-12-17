@@ -17,8 +17,7 @@ pub(crate) fn parse(tokens: Vec<Token>) -> Result<Vec<Statement>, LanguageError>
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockMode {
     Program,
-    Finis,
-    ConditionalBranch,
+    Indented,
 }
 
 struct Parser {
@@ -51,22 +50,16 @@ impl Parser {
 
         while let Some(token) = self.peek() {
             match &token.kind {
-                TokenKind::Finis => {
-                    if mode == BlockMode::Program {
-                        return Err(token.error("finis inopinatus"));
-                    }
-                    return Ok(statements);
+                TokenKind::Newline => {
+                    self.advance();
                 }
+                TokenKind::Dedent if mode == BlockMode::Indented => return Ok(statements),
+                TokenKind::Dedent => return Err(token.error("Indentatio inopinata finitur")),
+                TokenKind::Indent => return Err(token.error("Indentatio inopinata incipit")),
                 TokenKind::Sin => {
-                    if mode == BlockMode::ConditionalBranch {
-                        return Ok(statements);
-                    }
                     return Err(token.error("sin extra condicionem aut post alioquin non licet"));
                 }
                 TokenKind::Alioquin => {
-                    if mode == BlockMode::ConditionalBranch {
-                        return Ok(statements);
-                    }
                     return Err(
                         token.error("alioquin extra condicionem aut plus quam semel non licet")
                     );
@@ -99,11 +92,11 @@ impl Parser {
             }
         }
 
-        if mode != BlockMode::Program {
+        if mode == BlockMode::Indented {
             let line = self.tokens.last().map_or(1, |token| token.line);
             return Err(LanguageError::new(
                 line,
-                "Grex sine verbo 'finis' terminatur",
+                "Grex indentatus abrupte terminatur",
             ));
         }
 
@@ -305,37 +298,28 @@ impl Parser {
             provides_value,
             provides_index,
         });
-        let body = self.parse_block(BlockMode::Finis);
+        let body = self.parse_indented_block();
         self.context.loops.pop();
-        let body = body?;
-        self.consume_finis()?;
-        Ok(body)
+        body
     }
 
     fn parse_conditional(&mut self) -> Result<Statement, LanguageError> {
         let si = self.advance();
         let mut branches = Vec::new();
         let condition = self.parse_condition(si.line, "si")?;
-        let body = self.parse_block(BlockMode::ConditionalBranch)?;
+        let body = self.parse_indented_block()?;
         branches.push(ConditionalBranch {
             condition,
             body,
             line: si.line,
         });
 
-        loop {
-            let Some(token) = self.peek().cloned() else {
-                return Err(LanguageError::new(
-                    si.line,
-                    "Conditio sine verbo 'finis' terminatur",
-                ));
-            };
-
+        while let Some(token) = self.peek().cloned() {
             match token.kind {
                 TokenKind::Sin => {
                     self.advance();
                     let condition = self.parse_condition(token.line, "sin")?;
-                    let body = self.parse_block(BlockMode::ConditionalBranch)?;
+                    let body = self.parse_indented_block()?;
                     branches.push(ConditionalBranch {
                         condition,
                         body,
@@ -344,23 +328,20 @@ impl Parser {
                 }
                 TokenKind::Alioquin => {
                     self.advance();
-                    let otherwise = self.parse_block(BlockMode::Finis)?;
-                    self.consume_finis()?;
+                    let otherwise = self.parse_indented_block()?;
                     return Ok(Statement::Conditional {
                         branches,
                         otherwise: Some(otherwise),
                     });
                 }
-                TokenKind::Finis => {
-                    self.advance();
-                    return Ok(Statement::Conditional {
-                        branches,
-                        otherwise: None,
-                    });
-                }
-                _ => unreachable!("ramus conditionalis terminatore noto terminatur"),
+                _ => break,
             }
         }
+
+        Ok(Statement::Conditional {
+            branches,
+            otherwise: None,
+        })
     }
 
     fn parse_conditional_expression(&mut self, si: Token) -> Result<Expression, LanguageError> {
@@ -373,14 +354,7 @@ impl Parser {
             line: si.line,
         });
 
-        loop {
-            let Some(token) = self.peek().cloned() else {
-                return Err(LanguageError::new(
-                    si.line,
-                    "Expressio conditionalis sine verbo 'finis' terminatur",
-                ));
-            };
-
+        while let Some(token) = self.peek().cloned() {
             match token.kind {
                 TokenKind::Sin => {
                     self.advance();
@@ -395,55 +369,81 @@ impl Parser {
                 TokenKind::Alioquin => {
                     self.advance();
                     let value = self.parse_conditional_expression_value(token.line)?;
-                    self.consume_finis()?;
                     return Ok(Expression::Conditional {
                         branches,
                         otherwise: Some(Box::new(value)),
                     });
                 }
-                TokenKind::Finis => {
-                    self.advance();
-                    return Ok(Expression::Conditional {
-                        branches,
-                        otherwise: None,
-                    });
-                }
-                _ => {
-                    return Err(token
-                        .error("Expressio conditionalis 'sin', 'alioquin' aut 'finis' exspectat"));
-                }
+                _ => break,
             }
         }
+
+        Ok(Expression::Conditional {
+            branches,
+            otherwise: None,
+        })
     }
 
     fn parse_conditional_expression_value(
         &mut self,
         branch_line: usize,
     ) -> Result<Expression, LanguageError> {
-        let Some(token) = self.peek() else {
+        let Some(token) = self.peek().cloned() else {
             return Err(LanguageError::new(
                 branch_line,
                 "Ramus expressionis conditionalis valorem exspectat",
             ));
         };
-        if token.line <= branch_line {
-            return Err(
-                token.error("Valor rami expressionis conditionalis in linea nova incipere debet")
-            );
+
+        if token.kind == TokenKind::Newline {
+            self.advance();
+            match self.advance_option() {
+                Some(Token {
+                    kind: TokenKind::Indent,
+                    ..
+                }) => {}
+                Some(token) => {
+                    return Err(token.error("Ramus expressionis conditionalis indentari debet"));
+                }
+                None => {
+                    return Err(LanguageError::new(
+                        branch_line,
+                        "Ramus expressionis conditionalis valorem exspectat",
+                    ));
+                }
+            }
+
+            let value = self.parse_expression(branch_line, "si")?;
+            while matches!(
+                self.peek().map(|token| &token.kind),
+                Some(TokenKind::Newline)
+            ) {
+                self.advance();
+            }
+            match self.advance_option() {
+                Some(Token {
+                    kind: TokenKind::Dedent,
+                    ..
+                }) => return Ok(value),
+                Some(token) => {
+                    return Err(
+                        token.error("Ramus expressionis conditionalis unam expressionem exspectat")
+                    );
+                }
+                None => {
+                    return Err(LanguageError::new(
+                        branch_line,
+                        "Ramus expressionis conditionalis abrupte terminatur",
+                    ));
+                }
+            }
         }
 
-        let value = self.parse_expression(branch_line, "si")?;
-        match self.peek().map(|token| &token.kind) {
-            Some(TokenKind::Sin | TokenKind::Alioquin | TokenKind::Finis) => Ok(value),
-            Some(_) => Err(LanguageError::new(
-                self.peek().expect("signum modo inventum est").line,
-                "Ramus expressionis conditionalis unam expressionem exspectat",
-            )),
-            None => Err(LanguageError::new(
-                branch_line,
-                "Expressio conditionalis sine verbo 'finis' terminatur",
-            )),
+        if matches!(token.kind, TokenKind::Indent | TokenKind::Dedent) {
+            return Err(token.error("Ramus expressionis conditionalis valorem exspectat"));
         }
+
+        self.parse_expression(branch_line, "si")
     }
 
     fn parse_assignment_expression(
@@ -858,6 +858,7 @@ impl Parser {
         provides_index: bool,
         line: usize,
     ) -> Result<(Vec<Statement>, Expression), LanguageError> {
+        self.consume_indented_block_start(line)?;
         self.context.loops.push(LoopCapabilities {
             provides_value,
             provides_index,
@@ -879,11 +880,14 @@ impl Parser {
             let Some(token) = self.peek() else {
                 return Err(LanguageError::new(
                     line,
-                    "Collectio ex repete sine verbo 'finis' terminatur",
+                    "Collectio ex repete abrupte terminatur",
                 ));
             };
 
             match &token.kind {
+                TokenKind::Newline => {
+                    self.advance();
+                }
                 TokenKind::Scribe => statements.push(self.parse_scribe()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
@@ -893,7 +897,7 @@ impl Parser {
                 TokenKind::Identifier(_) if self.identifier_starts_statement() => {
                     statements.push(self.parse_declaration()?)
                 }
-                TokenKind::Finis => {
+                TokenKind::Dedent => {
                     return Err(
                         token.error("Collectio ex repete expressionem pro elemento exspectat")
                     );
@@ -908,7 +912,29 @@ impl Parser {
                 }
                 _ => {
                     let value = self.parse_expression(token.line, "repete")?;
-                    self.consume_finis()?;
+                    while matches!(
+                        self.peek().map(|token| &token.kind),
+                        Some(TokenKind::Newline)
+                    ) {
+                        self.advance();
+                    }
+                    match self.advance_option() {
+                        Some(Token {
+                            kind: TokenKind::Dedent,
+                            ..
+                        }) => {}
+                        Some(token) => {
+                            return Err(token.error(
+                                "Expressio finalis collectionis ultima in grege esse debet",
+                            ));
+                        }
+                        None => {
+                            return Err(LanguageError::new(
+                                line,
+                                "Collectio ex repete abrupte terminatur",
+                            ));
+                        }
+                    }
                     return Ok((statements, value));
                 }
             }
@@ -958,7 +984,10 @@ impl Parser {
     ) -> Result<Expression, LanguageError> {
         let mut elements = Vec::new();
 
-        while self.peek().is_some_and(|token| token.line == line) {
+        while self
+            .peek()
+            .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
+        {
             let element = self.parse_expression(line, name)?;
             elements.push(element);
         }
@@ -996,18 +1025,47 @@ impl Parser {
         }
     }
 
-    fn consume_finis(&mut self) -> Result<(), LanguageError> {
+    fn parse_indented_block(&mut self) -> Result<Vec<Statement>, LanguageError> {
+        let line = self.peek().map_or(1, |token| token.line);
+        self.consume_indented_block_start(line)?;
+
+        let body = self.parse_block(BlockMode::Indented)?;
         match self.advance_option() {
             Some(Token {
-                kind: TokenKind::Finis,
+                kind: TokenKind::Dedent,
                 ..
-            }) => Ok(()),
-            Some(token) => Err(token.error("finis exspectatur")),
+            }) => Ok(body),
+            Some(token) => Err(token.error("Terminus indentationis exspectatur")),
             None => Err(LanguageError::new(
                 self.tokens.last().map_or(1, |token| token.line),
-                "finis exspectatur",
+                "Terminus indentationis exspectatur",
             )),
         }
+    }
+
+    fn consume_indented_block_start(&mut self, line: usize) -> Result<(), LanguageError> {
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Newline,
+                ..
+            }) => {}
+            Some(token) => {
+                return Err(token.error("Linea nova ante gregem indentatum exspectatur"));
+            }
+            None => return Err(LanguageError::new(line, "Grex indentatus exspectatur")),
+        }
+
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Indent,
+                ..
+            }) => {}
+            Some(token) => return Err(token.error("Grex indentari debet")),
+            None => {
+                return Err(LanguageError::new(line, "Grex indentatus exspectatur"));
+            }
+        }
+        Ok(())
     }
 
     fn peek(&self) -> Option<&Token> {
