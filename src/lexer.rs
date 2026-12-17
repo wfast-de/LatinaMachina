@@ -38,6 +38,12 @@ pub(crate) enum TokenKind {
     LessThanOrEqual,
     Inaequalis,
     Aequalis,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    LeftParen,
+    RightParen,
     Identifier(String),
     Number(f64),
     String(String),
@@ -94,8 +100,34 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 continue;
             }
 
+            if characters[position..].starts_with(&['P', 'a', 'r', 's', '-']) {
+                let start = position;
+                while position < characters.len() && !characters[position].is_whitespace() {
+                    position += 1;
+                }
+                let word: String = characters[start..position].iter().collect();
+                return Err(LanguageError::new(
+                    line_number,
+                    format!("Vetus nomen ansae non iam permittitur: {word}"),
+                ));
+            }
+
+            if let Some((kind, width)) = symbol(&characters, position, line_number)? {
+                tokens.push(Token {
+                    kind,
+                    line: line_number,
+                });
+                position += width;
+                continue;
+            }
+
             let start = position;
-            while position < characters.len() && !characters[position].is_whitespace() {
+            while position < characters.len()
+                && !characters[position].is_whitespace()
+                && characters[position] != '"'
+                && (!is_symbol_start(characters[position])
+                    || is_exponent_sign(&characters, start, position))
+            {
                 position += 1;
             }
             let word: String = characters[start..position].iter().collect();
@@ -131,12 +163,6 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "numerus" => TokenKind::Numerus,
                 "textus" => TokenKind::Textus,
                 "veritas" => TokenKind::Veritas,
-                ">" => TokenKind::GreaterThan,
-                ">=" => TokenKind::GreaterThanOrEqual,
-                "<" => TokenKind::LessThan,
-                "<=" => TokenKind::LessThanOrEqual,
-                "==" => TokenKind::Aequalis,
-                "!=" => TokenKind::Inaequalis,
                 "aequalis" => TokenKind::Aequalis,
                 "inaequalis" => TokenKind::Inaequalis,
                 _ => classify_word(word, line_number)?,
@@ -150,6 +176,51 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
     }
 
     Ok(tokens)
+}
+
+fn is_symbol_start(character: char) -> bool {
+    matches!(
+        character,
+        '+' | '-' | '*' | '/' | '(' | ')' | '>' | '<' | '=' | '!'
+    )
+}
+
+fn is_exponent_sign(characters: &[char], start: usize, position: usize) -> bool {
+    matches!(characters[position], '+' | '-')
+        && position > start
+        && matches!(characters[position - 1], 'e' | 'E')
+        && matches!(characters[start], '0'..='9' | '.')
+}
+
+fn symbol(
+    characters: &[char],
+    position: usize,
+    line: usize,
+) -> Result<Option<(TokenKind, usize)>, LanguageError> {
+    let current = characters[position];
+    let next = characters.get(position + 1).copied();
+    let token = match (current, next) {
+        ('>', Some('=')) => Some((TokenKind::GreaterThanOrEqual, 2)),
+        ('<', Some('=')) => Some((TokenKind::LessThanOrEqual, 2)),
+        ('=', Some('=')) => Some((TokenKind::Aequalis, 2)),
+        ('!', Some('=')) => Some((TokenKind::Inaequalis, 2)),
+        ('>', _) => Some((TokenKind::GreaterThan, 1)),
+        ('<', _) => Some((TokenKind::LessThan, 1)),
+        ('+', _) => Some((TokenKind::Plus, 1)),
+        ('-', _) => Some((TokenKind::Minus, 1)),
+        ('*', _) => Some((TokenKind::Star, 1)),
+        ('/', _) => Some((TokenKind::Slash, 1)),
+        ('(', _) => Some((TokenKind::LeftParen, 1)),
+        (')', _) => Some((TokenKind::RightParen, 1)),
+        ('=' | '!', _) => {
+            return Err(LanguageError::new(
+                line,
+                format!("Signum '{current}' solum non licet"),
+            ));
+        }
+        _ => None,
+    };
+    Ok(token)
 }
 
 fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> {

@@ -1,8 +1,8 @@
 use std::collections::{HashMap, hash_map::Entry};
 
 use crate::{
-    ComparisonOperator, DataType, Expression, GrammaticalNumber, LanguageError, LogicalOperator,
-    LoopReference, LoopTarget, ScribeArgument, Statement, Value,
+    ArithmeticOperator, ComparisonOperator, DataType, Expression, GrammaticalNumber, LanguageError,
+    LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement, Value,
 };
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
@@ -100,6 +100,13 @@ fn execute(
                     ScribeArgument::Index(reference) => {
                         Some(collection_index(collection_indices, *reference, *line)?)
                     }
+                    ScribeArgument::Expression(expression) => Some(evaluate_expression(
+                        expression,
+                        data,
+                        loop_values,
+                        collection_indices,
+                        *line,
+                    )?),
                 };
 
                 if let Some(value) = value {
@@ -464,6 +471,69 @@ fn evaluate_expression(
             };
             Ok(Value::Veritas(!value))
         }
+        Expression::Arithmetic {
+            left,
+            operator,
+            right,
+        } => {
+            let left = evaluate_expression(left, data, loop_values, collection_indices, line)?;
+            let right = evaluate_expression(right, data, loop_values, collection_indices, line)?;
+            let (Value::Numerus(left), Value::Numerus(right)) = (&left, &right) else {
+                return Err(LanguageError::new(
+                    line,
+                    format!(
+                        "Operatio arithmetica '{}' numeros requirit, sed genera '{}' et '{}' inventa sunt",
+                        arithmetic_symbol(*operator),
+                        left.data_type().name(),
+                        right.data_type().name()
+                    ),
+                ));
+            };
+
+            if *operator == ArithmeticOperator::Divide && *right == 0.0 {
+                return Err(LanguageError::new(line, "Divisio per zerum non licet"));
+            }
+
+            let result = match operator {
+                ArithmeticOperator::Add => left + right,
+                ArithmeticOperator::Subtract => left - right,
+                ArithmeticOperator::Multiply => left * right,
+                ArithmeticOperator::Divide => left / right,
+            };
+            if !result.is_finite() {
+                return Err(LanguageError::new(
+                    line,
+                    format!(
+                        "Effectus operationis '{}' numerus finitus non est",
+                        arithmetic_symbol(*operator)
+                    ),
+                ));
+            }
+            Ok(Value::Numerus(result))
+        }
+        Expression::Negate(expression) => {
+            let value =
+                evaluate_expression(expression, data, loop_values, collection_indices, line)?;
+            let Value::Numerus(value) = value else {
+                return Err(LanguageError::new(
+                    line,
+                    format!(
+                        "Signum '-' numerum requirit, sed genus '{}' inventum est",
+                        value.data_type().name()
+                    ),
+                ));
+            };
+            Ok(Value::Numerus(-value))
+        }
+    }
+}
+
+fn arithmetic_symbol(operator: ArithmeticOperator) -> &'static str {
+    match operator {
+        ArithmeticOperator::Add => "+",
+        ArithmeticOperator::Subtract => "-",
+        ArithmeticOperator::Multiply => "*",
+        ArithmeticOperator::Divide => "/",
     }
 }
 

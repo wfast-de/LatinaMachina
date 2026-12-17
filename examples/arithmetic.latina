@@ -1,0 +1,17 @@
+Initium sit 1
+Finis sit 6
+Factor sit 2
+
+Resultatum sit (Finis - Initium) * Factor
+scribe Resultatum
+
+Resultatum fit Resultatum / 2 + 1
+scribe Resultatum
+
+repete ab Initium + 1 ad Finis - 1
+    scribe Pars * Factor
+finis
+
+si Resultatum aequalis 6 et Finis / Factor aequalis 3
+    scribe "Computatio recta est"
+finis

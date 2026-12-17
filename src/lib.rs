@@ -7,8 +7,9 @@ use std::fmt;
 use interpreter::interpret;
 use parser::parse;
 pub use parser::{
-    ComparisonOperator, ConditionalBranch, DataType, Expression, GrammaticalNumber,
-    LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement, Value,
+    ArithmeticOperator, ComparisonOperator, ConditionalBranch, DataType, Expression,
+    GrammaticalNumber, LogicalOperator, LoopReference, LoopTarget, ScribeArgument, Statement,
+    Value,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,6 +281,105 @@ finis"#
             let expected_output = if expected { "verum\n" } else { "falsum\n" };
             assert_eq!(run(&source).unwrap(), expected_output, "{comparison}");
         }
+    }
+
+    #[test]
+    fn omnes_operatores_arithmetici_operantur() {
+        let source = r#"scribe 1 + 2
+scribe 7 - 2
+scribe 3 * 4
+scribe 8 / 2
+scribe 5 / 2
+scribe 1e-3 + 0.001"#;
+
+        assert_eq!(run(source).unwrap(), "3\n5\n12\n4\n2.5\n0.002\n");
+    }
+
+    #[test]
+    fn prioritas_parentheses_et_associativitas_arithmeticae_operantur() {
+        let source = r#"scribe 1+2*3
+scribe (1+2)*3
+scribe 10-3-2
+scribe 20/5/2"#;
+
+        assert_eq!(run(source).unwrap(), "7\n9\n5\n2\n");
+    }
+
+    #[test]
+    fn signum_negativum_operatur() {
+        let source = r#"Numerus sit -5
+scribe Numerus
+scribe --5
+scribe -(2 + 3)"#;
+
+        assert_eq!(run(source).unwrap(), "-5\n5\n-5\n");
+    }
+
+    #[test]
+    fn expressiones_arithmeticae_in_sit_et_fit_operantur() {
+        let source = r#"Resultatum numerus sit 2 + 3 * 4
+scribe Resultatum
+Resultatum fit (Resultatum - 2) / 3
+scribe Resultatum
+
+Recte veritas sit Resultatum aequalis 4
+scribe Recte"#;
+
+        assert_eq!(run(source).unwrap(), "14\n4\nverum\n");
+    }
+
+    #[test]
+    fn expressiones_arithmeticae_in_condicionibus_et_intervallis_operantur() {
+        let source = r#"Initium sit 1
+Finis sit 5
+
+si 2 + 3 * 4 aequalis 14
+    scribe "prioritas"
+finis
+
+repete ab Initium + 1 ad Finis - 1
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "prioritas\n2\n3\n4\n");
+    }
+
+    #[test]
+    fn expressiones_arithmeticae_in_collectionibus_et_adde_operantur() {
+        let source = r#"Numeri sint 1 + 1 (2 + 3) * 2
+adde 20 / 2 + 1 ad Numeri
+
+repete per Numeri
+    scribe Pars
+finis"#;
+
+        assert_eq!(run(source).unwrap(), "2\n10\n11\n");
+    }
+
+    #[test]
+    fn errores_arithmetici_clare_nuntiantur() {
+        let division = run("scribe 1 / 0").unwrap_err();
+        assert!(division.message.contains("Divisio"));
+        assert!(division.message.contains("zerum"));
+
+        let wrong_type = run("scribe \"X\" + 1").unwrap_err();
+        assert!(wrong_type.message.contains("Operatio arithmetica"));
+        assert!(wrong_type.message.contains("textus"));
+        assert!(wrong_type.message.contains("numerus"));
+
+        let wrong_negation = run("scribe -\"X\"").unwrap_err();
+        assert!(wrong_negation.message.contains("'-'"));
+        assert!(wrong_negation.message.contains("textus"));
+
+        let overflow = run("scribe 1e308 * 1e308").unwrap_err();
+        assert!(overflow.message.contains("finitus"));
+    }
+
+    #[test]
+    fn parenthesis_claudens_requiritur() {
+        let error = run("scribe (1 + 2").unwrap_err();
+        assert!(error.message.contains("Parenthesis"));
+        assert!(error.message.contains("')'"));
     }
 
     #[test]
@@ -1002,7 +1102,8 @@ finis"#;
     #[test]
     fn syntax_collectionis_invalida_reicitur() {
         let invalid_element = run("Numeri sint 1 repete 2").unwrap_err();
-        assert!(invalid_element.message.contains("Valor collectionis"));
+        assert!(invalid_element.message.contains("Expressio"));
+        assert!(invalid_element.message.contains("Numeri"));
 
         let missing_collection = run("repete per").unwrap_err();
         assert!(missing_collection.message.contains("per"));

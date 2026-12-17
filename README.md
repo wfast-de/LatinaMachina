@@ -15,6 +15,7 @@ The language currently supports:
 - type-safe reassignment with `fit`;
 - `numerus`, `textus`, `veritas`, `nihil`, and collections;
 - conditional branches with `si`, `sin`, and `alioquin`;
+- arithmetic expressions with `+`, `-`, `*`, `/`, unary `-`, and parentheses;
 - comparisons and the logical operators `et`, `vel`, `aut`, and `non`;
 - fixed repetitions, inclusive number ranges, and collection iteration;
 - nested blocks and access to current and prior loop values;
@@ -24,8 +25,7 @@ The language currently supports:
 Keywords are lowercase and data identifiers begin with an uppercase letter.
 Names are case-sensitive. Indentation has no syntactic meaning.
 
-Function declarations, arithmetic expressions, and user input are not defined
-yet.
+Function declarations and user input are not defined yet.
 
 ## Example
 
@@ -123,6 +123,41 @@ aliases. The grammatical system is:
 | declaration | `sit` | `sint` |
 | reassignment | `fit` | `fiunt` |
 
+## Arithmetic expressions
+
+The four basic arithmetic operators work with `numerus` values:
+
+```text
+Summa sit 10 + 5
+Differentia sit 10 - 5
+Productum sit 10 * 5
+Quotiens sit 10 / 5
+Negativus sit -10
+```
+
+Multiplication and division bind more strongly than addition and subtraction.
+Parentheses may override that order:
+
+```text
+Primum sit 1 + 2 * 3
+Secundum sit (1 + 2) * 3
+```
+
+Expressions can be used in declarations, reassignments, output, conditions,
+collections, `adde`, and loop bounds:
+
+```text
+Initium sit 1
+Finis sit 10
+
+repete ab Initium + 1 ad Finis - 1
+    scribe Pars * 2
+finis
+```
+
+Division produces floating-point results. Division by zero and non-finite
+results are language errors.
+
 ## Conditions and logical operators
 
 Conditions may contain comparisons and four Latin logical operators:
@@ -148,8 +183,9 @@ si non Gesperrt
 finis
 ```
 
-Operator precedence from strongest to weakest is `non`, comparisons, `et`,
-`aut`, then `vel`. Both `et` and `vel` use short-circuit evaluation.
+Operator precedence from strongest to weakest is unary `non` and `-`, `*` and
+`/`, `+` and `-`, comparisons, `et`, `aut`, then `vel`. Parentheses override
+this order. Both `et` and `vel` use short-circuit evaluation.
 
 ## Build and test
 
