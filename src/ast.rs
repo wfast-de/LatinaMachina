@@ -1,0 +1,187 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataType {
+    Numerus,
+    Textus,
+    Veritas,
+    Nihil,
+    Collectio,
+}
+
+impl DataType {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Numerus => "numerus",
+            Self::Textus => "textus",
+            Self::Veritas => "veritas",
+            Self::Nihil => "nihil",
+            Self::Collectio => "collectio",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Numerus(f64),
+    Textus(String),
+    Veritas(bool),
+    Nihil,
+    Collection(Vec<Value>),
+}
+
+impl Value {
+    pub fn data_type(&self) -> DataType {
+        match self {
+            Self::Numerus(_) => DataType::Numerus,
+            Self::Textus(_) => DataType::Textus,
+            Self::Veritas(_) => DataType::Veritas,
+            Self::Nihil => DataType::Nihil,
+            Self::Collection(_) => DataType::Collectio,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComparisonOperator {
+    GreaterThan,
+    GreaterThanOrEqual,
+    LessThan,
+    LessThanOrEqual,
+    NotEqual,
+    Equal,
+    In,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogicalOperator {
+    And,
+    Or,
+    Xor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArithmeticOperator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expression {
+    Literal(Value),
+    Reference(String),
+    Pars(LoopReference),
+    Index(LoopReference),
+    Collection(Vec<Expression>),
+    Comparison {
+        left: Box<Expression>,
+        operator: ComparisonOperator,
+        right: Box<Expression>,
+    },
+    Logical {
+        left: Box<Expression>,
+        operator: LogicalOperator,
+        right: Box<Expression>,
+    },
+    Not(Box<Expression>),
+    Arithmetic {
+        left: Box<Expression>,
+        operator: ArithmeticOperator,
+        right: Box<Expression>,
+    },
+    Negate(Box<Expression>),
+    Conditional {
+        branches: Vec<ConditionalExpressionBranch>,
+        otherwise: Option<Box<Expression>>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionalExpressionBranch {
+    pub condition: Expression,
+    pub value: Expression,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionalBranch {
+    pub condition: Expression,
+    pub body: Vec<Statement>,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopReference {
+    Current,
+    Prior,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopTarget {
+    Current,
+    Prior,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrammaticalNumber {
+    Singular,
+    Plural,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RepeatSource {
+    Count(usize),
+    Range { start: Expression, end: Expression },
+    Collection(Expression),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectExpression {
+    pub source: RepeatSource,
+    pub body: Vec<Statement>,
+    pub value: Expression,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Initializer {
+    Expression(Expression),
+    Collect(CollectExpression),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Statement {
+    Scribe {
+        expression: Expression,
+        line: usize,
+    },
+    Repeat {
+        source: RepeatSource,
+        body: Vec<Statement>,
+        line: usize,
+    },
+    Add {
+        value: Expression,
+        collection: String,
+        line: usize,
+    },
+    Praeteri(LoopTarget),
+    Exi(LoopTarget),
+    Declaration {
+        name: String,
+        initializer: Initializer,
+        expected_type: Option<DataType>,
+        number: GrammaticalNumber,
+        line: usize,
+    },
+    Assignment {
+        name: String,
+        initializer: Initializer,
+        number: GrammaticalNumber,
+        line: usize,
+    },
+    Conditional {
+        branches: Vec<ConditionalBranch>,
+        otherwise: Option<Vec<Statement>>,
+    },
+}

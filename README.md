@@ -141,7 +141,8 @@ aliases. The grammatical system is:
 
 ## Conditional values
 
-`si` produces a value only when it occurs directly after `sit` or `fit`:
+`si` produces a value when it occurs anywhere inside an expression assigned by
+`sit` or `fit`:
 
 ```text
 Aetas sit 20
@@ -166,6 +167,19 @@ With an explicit type annotation, every possible branch is checked before the
 condition is evaluated. `nihil` remains valid as an absent value. Outside a
 `sit` or `fit` value position, `si` remains a normal control statement and does
 not produce a value.
+
+Because the conditional form is an expression, it can also participate in a
+larger calculation:
+
+```text
+A sit 1 + si verum
+    2
+alioquin
+    3
+finis
+```
+
+Here the condition yields `2`, so `A` becomes `3`.
 
 ## Arithmetic expressions
 

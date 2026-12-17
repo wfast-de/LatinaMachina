@@ -53,6 +53,14 @@ pub(crate) enum TokenKind {
 pub(crate) struct Token {
     pub(crate) kind: TokenKind,
     pub(crate) line: usize,
+    pub(crate) column: usize,
+    pub(crate) end_column: usize,
+}
+
+impl Token {
+    pub(crate) fn error(&self, message: impl Into<String>) -> LanguageError {
+        LanguageError::at(self.line, self.column, self.end_column, message)
+    }
 }
 
 pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
@@ -76,8 +84,10 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
 
                 while position < characters.len() && characters[position] != '"' {
                     if characters[position] == '\\' {
-                        return Err(LanguageError::new(
+                        return Err(LanguageError::at(
                             line_number,
+                            position + 1,
+                            position + 1,
                             "Textus invalidus: signa effugii non permittuntur",
                         ));
                     }
@@ -86,8 +96,10 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 }
 
                 if position == characters.len() {
-                    return Err(LanguageError::new(
+                    return Err(LanguageError::at(
                         line_number,
+                        start + 1,
+                        characters.len().max(start + 1),
                         format!("Textus a signo {} non terminatus est", start + 1),
                     ));
                 }
@@ -96,6 +108,8 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 tokens.push(Token {
                     kind: TokenKind::String(value),
                     line: line_number,
+                    column: start + 1,
+                    end_column: position,
                 });
                 continue;
             }
@@ -106,8 +120,10 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                     position += 1;
                 }
                 let word: String = characters[start..position].iter().collect();
-                return Err(LanguageError::new(
+                return Err(LanguageError::at(
                     line_number,
+                    start + 1,
+                    position,
                     format!("Vetus nomen ansae non iam permittitur: {word}"),
                 ));
             }
@@ -116,6 +132,8 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 tokens.push(Token {
                     kind,
                     line: line_number,
+                    column: position + 1,
+                    end_column: position + width,
                 });
                 position += width;
                 continue;
@@ -165,12 +183,14 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "veritas" => TokenKind::Veritas,
                 "aequalis" => TokenKind::Aequalis,
                 "inaequalis" => TokenKind::Inaequalis,
-                _ => classify_word(word, line_number)?,
+                _ => classify_word(word, line_number, start + 1, position)?,
             };
 
             tokens.push(Token {
                 kind,
                 line: line_number,
+                column: start + 1,
+                end_column: position,
             });
         }
     }
@@ -213,8 +233,10 @@ fn symbol(
         ('(', _) => Some((TokenKind::LeftParen, 1)),
         (')', _) => Some((TokenKind::RightParen, 1)),
         ('=' | '!', _) => {
-            return Err(LanguageError::new(
+            return Err(LanguageError::at(
                 line,
+                position + 1,
+                position + 1,
                 format!("Signum '{current}' solum non licet"),
             ));
         }
@@ -223,21 +245,30 @@ fn symbol(
     Ok(token)
 }
 
-fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> {
+fn classify_word(
+    word: String,
+    line: usize,
+    column: usize,
+    end_column: usize,
+) -> Result<TokenKind, LanguageError> {
     if let Ok(number) = word.parse::<f64>() {
         if number.is_finite() {
             return Ok(TokenKind::Number(number));
         }
 
-        return Err(LanguageError::new(
+        return Err(LanguageError::at(
             line,
+            column,
+            end_column,
             format!("Numerus finitus esse debet: {word}"),
         ));
     }
 
     if word.starts_with("Pars-") {
-        return Err(LanguageError::new(
+        return Err(LanguageError::at(
             line,
+            column,
+            end_column,
             format!("Vetus nomen ansae non iam permittitur: {word}"),
         ));
     }
@@ -246,8 +277,10 @@ fn classify_word(word: String, line: usize) -> Result<TokenKind, LanguageError> 
         return Ok(TokenKind::Identifier(word));
     }
 
-    Err(LanguageError::new(
+    Err(LanguageError::at(
         line,
+        column,
+        end_column,
         format!(
             "Verbum reservatum ignotum aut nomen dati invalidum: {word}. Nomen dati littera maiuscula incipere debet"
         ),
