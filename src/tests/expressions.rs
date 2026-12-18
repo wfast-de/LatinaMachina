@@ -286,6 +286,35 @@ fn aequalis_genera_diversa_reicit() {
 }
 
 #[test]
+fn collectiones_ordine_et_valore_recursive_comparantur() {
+    let source = r#"InternaPrima sint 20 30
+InternaSecunda sint 20 30
+InternaAlia sint 30 20
+
+Prima sint 10 "Marcus" InternaPrima Dic
+Secunda sint 10 "Marcus" InternaSecunda Dic
+Alia sint 10 "Marcus" InternaAlia Dic
+TypusAlius sint 10 20
+TypusTextus sint 10 "20"
+Copia sit Prima
+
+si Prima aequalis Secunda
+    dic "aequales"
+si Prima aequalis Copia
+    dic "copia aequalis"
+si Prima inaequalis Alia
+    dic "ordo differt"
+si TypusAlius inaequalis TypusTextus
+    dic "genus interius differt"
+"#;
+
+    assert_eq!(
+        run(source).unwrap(),
+        "aequales\ncopia aequalis\nordo differt\ngenus interius differt\n"
+    );
+}
+
+#[test]
 fn signa_aequalitatis_et_inaequalitatis_permittuntur() {
     let source = r#"si 1 == 1
     dic "aequalis"

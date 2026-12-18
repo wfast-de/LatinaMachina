@@ -2,6 +2,20 @@ Numbers sint 10 20 30
 Names sint "Marcus" "Julia" "Anna"
 Empty sint
 
+dic "=== Element access ==="
+First sit Numbers 0
+dic First
+Last sit Numbers 2
+dic Last
+Numbers 1 fit 99
+Changed sit Numbers 1
+dic Changed
+
+dic "=== Whole collection and count ==="
+Count sit numera Numbers
+dic Count
+dic Numbers
+
 dic "=== Number collection ==="
 repete per Numbers
     dic Index
@@ -24,6 +38,13 @@ repete per Selected
     dic Pars
 si 20 in Selected
     dic "Selected contains 20"
+
+dic "=== Remove and compare ==="
+Remaining sit Names
+tolle Remaining 1
+dic Remaining
+si Remaining inaequalis Names
+    dic "Removal changed only the copy"
 
 dic "=== Nested collections ==="
 repete per Numbers

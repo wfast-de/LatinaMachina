@@ -273,6 +273,132 @@ repete per Numeri
 }
 
 #[test]
+fn collectio_indice_post_nomen_elementum_reddit() {
+    let source = r#"Numeri sint 10 20 30
+IndexElectus sit 1
+
+Primum sit Numeri 0
+Secundum numerus sit Numeri IndexElectus
+dic Primum
+dic Secundum
+dic (Numeri 2)
+dic Numeri cum 0
+"#;
+
+    assert_eq!(run(source).unwrap(), "10\n20\n30\n10\n");
+}
+
+#[test]
+fn accessus_collectionis_unum_indicem_integrum_validum_requirit() {
+    let wrong_arity = run("Numeri sint 10 20\nValor sit Numeri 0 1").unwrap_err();
+    assert!(wrong_arity.message.contains("unum indicem"));
+    assert!(wrong_arity.message.contains("2 accepit"));
+
+    let wrong_type = run("Numeri sint 10 20\nValor sit Numeri \"0\"").unwrap_err();
+    assert!(wrong_type.message.contains("Index collectionis"));
+    assert!(wrong_type.message.contains("numerus"));
+    assert!(wrong_type.message.contains("textus"));
+
+    for invalid_index in ["1.5", "(0 - 1)"] {
+        let source = format!("Numeri sint 10 20\nValor sit Numeri {invalid_index}");
+        let error = run(&source).unwrap_err();
+        assert!(error.message.contains("integer non negativus"));
+    }
+
+    let out_of_bounds = run("Numeri sint 10 20\nValor sit Numeri 2").unwrap_err();
+    assert!(out_of_bounds.message.contains("Index 2"));
+    assert!(out_of_bounds.message.contains("2 elementis"));
+
+    let empty = run("Vacua sint\nValor sit Vacua 0").unwrap_err();
+    assert!(empty.message.contains("Index 0"));
+    assert!(empty.message.contains("0 elementis"));
+}
+
+#[test]
+fn elementum_collectionis_cum_fit_substituitur() {
+    let source = r#"Nomina sint "Marcus" "Anna" "Lucius"
+Copia sit Nomina
+IndexElectus sit 1
+
+Nomina 0 fit "Julia"
+Nomina IndexElectus fit "Claudia"
+Nomina (1 + 1) fit "Titus"
+Copia 2 fit "Gaius"
+
+repete per Nomina
+    dic Pars
+repete per Copia
+    dic Pars
+"#;
+
+    assert_eq!(
+        run(source).unwrap(),
+        "Julia\nClaudia\nTitus\nMarcus\nAnna\nGaius\n"
+    );
+}
+
+#[test]
+fn mutatio_elementi_collectionem_et_indicem_validum_requirit() {
+    let unknown = run("Ignota 0 fit 42").unwrap_err();
+    assert!(unknown.message.contains("Ignota"));
+    assert!(unknown.message.contains("non declarata"));
+
+    let not_collection = run("Aetas sit 40\nAetas 0 fit 41").unwrap_err();
+    assert!(not_collection.message.contains("Mutatio elementi"));
+    assert!(not_collection.message.contains("collectionem"));
+    assert!(not_collection.message.contains("numerus"));
+
+    let wrong_type = run("Numeri sint 10\nNumeri \"0\" fit 20").unwrap_err();
+    assert!(wrong_type.message.contains("Index collectionis"));
+    assert!(wrong_type.message.contains("textus"));
+
+    let out_of_bounds = run("Numeri sint 10\nNumeri 1 fit 20").unwrap_err();
+    assert!(out_of_bounds.message.contains("Index 1"));
+    assert!(out_of_bounds.message.contains("1 elementis"));
+}
+
+#[test]
+fn tolle_elementum_removet_et_sequentia_ad_sinistram_movet() {
+    let source = r#"Nomina sint "Marcus" "Anna" "Lucius"
+Copia sit Nomina
+IndexRemovendus sit 1
+
+tolle Nomina IndexRemovendus
+tolle Nomina 0
+
+dic Nomina
+dic Copia
+"#;
+
+    assert_eq!(
+        run(source).unwrap(),
+        "(\"Lucius\")\n(\"Marcus\", \"Anna\", \"Lucius\")\n"
+    );
+}
+
+#[test]
+fn tolle_collectionem_et_indicem_validum_requirit() {
+    let missing_name = run("tolle").unwrap_err();
+    assert!(missing_name.message.contains("nomen collectionis"));
+
+    let unknown = run("tolle Ignota 0").unwrap_err();
+    assert!(unknown.message.contains("Ignota"));
+    assert!(unknown.message.contains("non declarata"));
+
+    let not_collection = run("Aetas sit 40\ntolle Aetas 0").unwrap_err();
+    assert!(not_collection.message.contains("tolle collectionem"));
+    assert!(not_collection.message.contains("numerus"));
+
+    let wrong_type = run("Numeri sint 10\ntolle Numeri \"0\"").unwrap_err();
+    assert!(wrong_type.message.contains("Index collectionis"));
+    assert!(wrong_type.message.contains("textus"));
+
+    let out_of_bounds = run("Numeri sint 10\ntolle Numeri 1").unwrap_err();
+    assert!(out_of_bounds.message.contains("Index 1"));
+    assert!(out_of_bounds.message.contains("1 elementis"));
+}
+
+#[test]
 fn repete_per_collectionem_textuum_percurrit() {
     let source = r#"Nomina sint "Marcus" "Julia" "Anna"
 

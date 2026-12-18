@@ -141,6 +141,48 @@ Nomina sint "Marcus" "Julia" "Anna"
 Vacua sint
 ```
 
+`dic` displays a complete collection in round parentheses. Text elements retain
+their quotation marks, and nested collections are rendered recursively:
+
+```text
+Mixta sint 10 "Marcus" verum nihil
+dic Mixta
+# (10, "Marcus", verum, nihil)
+```
+
+`numera` returns the number of elements and is an ordinary first-class
+function. `Numera` denotes its function value:
+
+```text
+Copia numerus sit numera Mixta
+dic Copia
+# 4
+```
+
+A collection followed by one index returns the element at that position. Indexes
+start at zero:
+
+```text
+Numeri sint 10 20 30
+IndexElectus sit 1
+
+Primum sit Numeri 0
+Secundum sit Numeri IndexElectus
+```
+
+The index must be a non-negative integer within the collection. An invalid index
+is a runtime error rather than `nihil`, because `nihil` may itself be a valid
+collection element. In a nested invocation, `cum` or parentheses bind the index
+to the collection:
+
+```text
+dic Numeri cum 0
+dic (Numeri 0)
+```
+
+Without either form, `dic Numeri 0` passes both values to `dic` and therefore
+reports an arity error.
+
 ## Reassignment
 
 `fit` ("becomes") changes an existing value:
@@ -173,6 +215,38 @@ collection, while `fiunt` replaces all of its elements:
 Numeri sint 1 2 3
 Numeri fiunt 10 20 30
 adde 40 ad Numeri
+```
+
+An indexed element is singular, so `fit` replaces only that element:
+
+```text
+Nomina sint "Marcus" "Anna"
+Copia sit Nomina
+
+Nomina 0 fit "Julia"
+```
+
+After this change, `Nomina 0` is `"Julia"`, while `Copia 0` remains
+`"Marcus"`. Collections are values with copy semantics rather than shared
+objects.
+
+`tolle` removes one indexed element. Later elements shift one position to the
+left, while copies remain independent:
+
+```text
+tolle Nomina 1
+```
+
+Collections are compared structurally with the existing `aequalis` and
+`inaequalis` operators. Equal collections have the same length, order, and
+recursively equal elements:
+
+```text
+Prima sint 10 20 30
+Secunda sint 10 20 30
+
+si Prima aequalis Secunda
+    dic "Aequales"
 ```
 
 The language deliberately does not accept `est` or `sunt` as declaration
@@ -362,6 +436,19 @@ additio A numerus et B numerus accipit
     A + B
 ```
 
+A collection parameter uses the nominative type form `collectio`:
+
+```text
+primum Elementa collectio accipit
+    Elementa 0
+
+Numeri sint 10 20 30
+Valor sit primum Numeri
+```
+
+Here `Elementa` refers to the collection passed as `Numeri`, so `Valor` becomes
+`10`. Passing a number or text instead reports a parameter type error.
+
 An explicit signature disables implicit parameters, allowing unknown data names
 in the body to be reported as errors. The optional `reddit` clause declares the
 return type:
@@ -371,8 +458,25 @@ additio A numerus et B numerus accipit et numerum reddit
     A + B
 ```
 
-The supported return annotations are `numerum`, `textum`, `veritatem`,
-`functionem`, and `nihil`. Without `reddit`, the result type remains dynamic.
+Collection returns use the corresponding accusative form:
+
+```text
+identitas Elementa collectio accipit et collectionem reddit
+    Elementa
+```
+
+This follows the same nominative/accusative distinction as the other explicit
+types:
+
+| Parameter type | Return type before `reddit` |
+| --- | --- |
+| `numerus` | `numerum` |
+| `textus` | `textum` |
+| `veritas` | `veritatem` |
+| `functio` | `functionem` |
+| `collectio` | `collectionem` |
+
+Without `reddit`, the result type remains dynamic.
 `redde` returns a value before the end of the body:
 
 ```text

@@ -77,9 +77,13 @@ impl Parser {
                 }
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
+                TokenKind::Tolle => statements.push(self.parse_remove()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
                 TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
+                TokenKind::Identifier(_) if self.collection_element_assignment_starts_here() => {
+                    statements.push(self.parse_collection_element_assignment()?)
+                }
                 TokenKind::Identifier(_) if self.identifier_starts_statement() => {
                     statements.push(self.parse_declaration()?)
                 }
@@ -220,6 +224,41 @@ impl Parser {
         Ok(Statement::Add {
             value,
             collection,
+            line,
+        })
+    }
+
+    fn parse_remove(&mut self) -> Result<Statement, LanguageError> {
+        let line = self.advance().line;
+        let collection = match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Identifier(name),
+                line: collection_line,
+                ..
+            }) if collection_line == line => name,
+            Some(token) => {
+                return Err(token.error("tolle nomen collectionis post se exspectat"));
+            }
+            None => {
+                return Err(LanguageError::new(
+                    line,
+                    "tolle nomen collectionis post se exspectat",
+                ));
+            }
+        };
+        let index = self.parse_expression(line, "tolle")?;
+        if self
+            .peek()
+            .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
+        {
+            return Err(self
+                .peek()
+                .expect("signum inspectum adest")
+                .error("tolle unum indicem exspectat"));
+        }
+        Ok(Statement::Remove {
+            collection,
+            index,
             line,
         })
     }
@@ -1020,6 +1059,39 @@ impl Parser {
         })
     }
 
+    fn parse_collection_element_assignment(&mut self) -> Result<Statement, LanguageError> {
+        let collection_token = self.advance();
+        let TokenKind::Identifier(collection) = collection_token.kind else {
+            unreachable!("mutatio elementi nomen collectionis requirit");
+        };
+        let index = self.parse_expression(collection_token.line, &collection)?;
+
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Fit,
+                line,
+                ..
+            }) if line == collection_token.line => {}
+            Some(token) => {
+                return Err(token.error("Mutatio elementi verbum 'fit' post indicem exspectat"));
+            }
+            None => {
+                return Err(LanguageError::new(
+                    collection_token.line,
+                    "Mutatio elementi verbum 'fit' post indicem exspectat",
+                ));
+            }
+        }
+
+        let value = self.parse_assignment_expression(collection_token.line, "fit")?;
+        Ok(Statement::CollectionElementAssignment {
+            collection,
+            index,
+            value,
+            line: collection_token.line,
+        })
+    }
+
     fn parse_function_definition(&mut self) -> Result<Statement, LanguageError> {
         let name_token = self.advance();
         let TokenKind::FunctionIdentifier(name) = name_token.kind else {
@@ -1034,6 +1106,7 @@ impl Parser {
                         | TokenKind::Numerum
                         | TokenKind::Textum
                         | TokenKind::Veritatem
+                        | TokenKind::Collectionem
                         | TokenKind::Functionem
                 )
             ) || matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Nihil))
@@ -1103,6 +1176,7 @@ impl Parser {
                     TokenKind::Numerum
                         | TokenKind::Textum
                         | TokenKind::Veritatem
+                        | TokenKind::Collectionem
                         | TokenKind::Functionem
                         | TokenKind::Nihil
                 )
@@ -1137,6 +1211,7 @@ impl Parser {
             Some(TokenKind::Numerus) => DataType::Numerus,
             Some(TokenKind::Textus) => DataType::Textus,
             Some(TokenKind::Veritas) => DataType::Veritas,
+            Some(TokenKind::Collectio) => DataType::Collectio,
             Some(TokenKind::Functio) => DataType::Functio,
             _ => return None,
         };
@@ -1152,6 +1227,7 @@ impl Parser {
             TokenKind::Numerum => DataType::Numerus,
             TokenKind::Textum => DataType::Textus,
             TokenKind::Veritatem => DataType::Veritas,
+            TokenKind::Collectionem => DataType::Collectio,
             TokenKind::Functionem => DataType::Functio,
             TokenKind::Nihil => DataType::Nihil,
             _ => return Err(token.error("Genus reditus ante 'reddit' exspectatur")),
@@ -1255,9 +1331,13 @@ impl Parser {
                 }
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
+                TokenKind::Tolle => statements.push(self.parse_remove()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
                 TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
+                TokenKind::Identifier(_) if self.collection_element_assignment_starts_here() => {
+                    statements.push(self.parse_collection_element_assignment()?)
+                }
                 TokenKind::Identifier(_) if self.identifier_starts_statement() => {
                     statements.push(self.parse_declaration()?)
                 }
@@ -1332,6 +1412,21 @@ impl Parser {
                         | TokenKind::Nihil
                 )
         })
+    }
+
+    fn collection_element_assignment_starts_here(&self) -> bool {
+        let Some(identifier) = self.peek() else {
+            return false;
+        };
+        self.tokens
+            .iter()
+            .skip(self.position + 1)
+            .take_while(|token| token.line == identifier.line)
+            .any(|token| token.kind == TokenKind::Fit)
+            && !matches!(
+                self.tokens.get(self.position + 1).map(|token| &token.kind),
+                Some(TokenKind::Fit)
+            )
     }
 
     fn reference_starts_invocation(&self) -> bool {

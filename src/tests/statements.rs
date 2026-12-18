@@ -23,6 +23,25 @@ dic OhneWert"#;
 }
 
 #[test]
+fn dic_gibt_collectiones_cum_parenthesibus_recursive_aus() {
+    let source = r#"incrementum X accipit
+    X + 1
+
+Interna sint 20 30
+Mixta sint 10 "Marcus" verum nihil Interna Incrementum
+Vacua sint
+
+dic Mixta
+dic Vacua
+"#;
+
+    assert_eq!(
+        run(source).unwrap(),
+        "(10, \"Marcus\", verum, nihil, (20, 30), Incrementum)\n()\n"
+    );
+}
+
+#[test]
 fn dic_meldet_nicht_deklarierte_datenreferenzen() {
     let error = run("dic Unbekannt").unwrap_err();
     assert!(error.message.contains("Unbekannt"));

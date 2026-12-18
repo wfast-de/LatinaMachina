@@ -63,6 +63,44 @@ dic additio cum "viginti" 22
 }
 
 #[test]
+fn collectio_parametrum_et_collectionem_reddit_declarant() {
+    let source = r#"primum Elementa collectio accipit
+    Elementa 0
+
+identitas Elementa collectio accipit et collectionem reddit
+    Elementa
+
+Numeri sint 10 20 30
+Valor sit primum Numeri
+Copia sit identitas Numeri
+
+dic Valor
+dic Copia
+"#;
+
+    assert_eq!(run(source).unwrap(), "10\n(10, 20, 30)\n");
+
+    let wrong_parameter = run(r#"primum Elementa collectio accipit
+    Elementa 0
+
+Valor sit primum 42
+"#)
+    .unwrap_err();
+    assert!(wrong_parameter.message.contains("Parameter Elementa"));
+    assert!(wrong_parameter.message.contains("collectio"));
+    assert!(wrong_parameter.message.contains("numerus"));
+
+    let wrong_return = run(r#"malum collectionem reddit
+    42
+
+Valor sit malum
+"#)
+    .unwrap_err();
+    assert!(wrong_return.message.contains("collectio"));
+    assert!(wrong_return.message.contains("numerus"));
+}
+
+#[test]
 fn reddit_genus_restituti_optionaliter_probat() {
     let source = r#"salutatio textum reddit
     "Salve"
@@ -304,6 +342,29 @@ applica Dic "ut parameter"
 "#;
 
     assert_eq!(run(source).unwrap(), "ex collectione\nut parameter\n");
+}
+
+#[test]
+fn numera_est_functio_quae_collectionis_copiam_reddit() {
+    let source = r#"Nomina sint "Marcus" "Julia" "Anna"
+Vacua sint
+
+Copia numerus sit numera Nomina
+Nulla numerus sit numera Vacua
+Calculator functio sit Numera
+Altera sit Calculator Nomina
+
+dic Copia
+dic Nulla
+dic Altera
+"#;
+
+    assert_eq!(run(source).unwrap(), "3\n0\n3\n");
+
+    let error = run("Copia sit numera 42").unwrap_err();
+    assert!(error.message.contains("numera"));
+    assert!(error.message.contains("collectio"));
+    assert!(error.message.contains("numerus"));
 }
 
 #[test]

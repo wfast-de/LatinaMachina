@@ -183,6 +183,11 @@ pub enum Statement {
         collection: String,
         line: usize,
     },
+    Remove {
+        collection: String,
+        index: Expression,
+        line: usize,
+    },
     Praeteri(LoopTarget),
     Exi(LoopTarget),
     Declaration {
@@ -196,6 +201,12 @@ pub enum Statement {
         name: String,
         initializer: Initializer,
         number: GrammaticalNumber,
+        line: usize,
+    },
+    CollectionElementAssignment {
+        collection: String,
+        index: Expression,
+        value: Expression,
         line: usize,
     },
     Conditional {

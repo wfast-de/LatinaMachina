@@ -61,6 +61,7 @@ enum FunctionImplementation {
     User(Vec<Statement>),
     Dic,
     Accipe,
+    Numera,
 }
 
 struct Interpreter<'io> {
@@ -92,6 +93,18 @@ impl<'io> Interpreter<'io> {
                     parameters: Vec::new(),
                     expected_return_type: Some(DataType::Textus),
                     implementation: FunctionImplementation::Accipe,
+                    line: 1,
+                },
+            ),
+            (
+                "numera".to_owned(),
+                Function {
+                    parameters: vec![FunctionParameter {
+                        name: "Elementa".to_owned(),
+                        expected_type: Some(DataType::Collectio),
+                    }],
+                    expected_return_type: Some(DataType::Numerus),
+                    implementation: FunctionImplementation::Numera,
                     line: 1,
                 },
             ),
@@ -200,6 +213,41 @@ impl Interpreter<'_> {
                                 *line,
                                 format!(
                                     "adde collectionem requirit, sed {collection} generis '{}' est",
+                                    actual_type.name()
+                                ),
+                            ));
+                        }
+                    }
+                }
+                Statement::Remove {
+                    collection,
+                    index,
+                    line,
+                } => {
+                    if self.data.get_binding(collection).is_none() {
+                        return Err(undeclared_reference(*line, collection));
+                    }
+                    let index = evaluate_expression(index, self, *line)?;
+                    let target = self
+                        .data
+                        .get_mut(collection)
+                        .expect("collectio ante evaluationem inventa est");
+                    let actual_type = target.value.data_type();
+                    let number = target.number;
+                    match &mut target.value {
+                        Value::Collection(elements) => {
+                            let index = validated_collection_index(&index, elements.len(), *line)?;
+                            elements.remove(index);
+                        }
+                        Value::Nihil if number == GrammaticalNumber::Plural => {
+                            validated_collection_index(&index, 0, *line)?;
+                            unreachable!("index collectionis vacuae validus esse non potest");
+                        }
+                        _ => {
+                            return Err(LanguageError::new(
+                                *line,
+                                format!(
+                                    "tolle collectionem requirit, sed {collection} generis '{}' est",
                                     actual_type.name()
                                 ),
                             ));
@@ -327,6 +375,43 @@ impl Interpreter<'_> {
                         .value = value;
                     if control != LoopControl::None {
                         return Ok(control);
+                    }
+                }
+                Statement::CollectionElementAssignment {
+                    collection,
+                    index,
+                    value,
+                    line,
+                } => {
+                    if self.data.get_binding(collection).is_none() {
+                        return Err(undeclared_reference(*line, collection));
+                    }
+                    let index = evaluate_expression(index, self, *line)?;
+                    let value = evaluate_expression(value, self, *line)?;
+                    let target = self
+                        .data
+                        .get_mut(collection)
+                        .expect("collectio ante evaluationem inventa est");
+                    let actual_type = target.value.data_type();
+                    let number = target.number;
+                    match &mut target.value {
+                        Value::Collection(elements) => {
+                            let index = validated_collection_index(&index, elements.len(), *line)?;
+                            elements[index] = value;
+                        }
+                        Value::Nihil if number == GrammaticalNumber::Plural => {
+                            validated_collection_index(&index, 0, *line)?;
+                            unreachable!("index collectionis vacuae validus esse non potest");
+                        }
+                        _ => {
+                            return Err(LanguageError::new(
+                                *line,
+                                format!(
+                                    "Mutatio elementi collectionem requirit, sed {collection} generis '{}' est",
+                                    actual_type.name()
+                                ),
+                            ));
+                        }
                     }
                 }
                 Statement::Conditional {
@@ -807,7 +892,7 @@ fn evaluate_expression(
         } => {
             let callee = evaluate_expression(callee, interpreter, *line)?;
             let arguments = evaluate_invocation_arguments(arguments, *line, interpreter)?;
-            call_function_value(callee, arguments, *line, interpreter)
+            call_invocable_value(callee, arguments, *line, interpreter)
         }
     }
 }
@@ -826,55 +911,125 @@ fn evaluate_invocation_arguments(
     }
 
     while let Some(position) = values.iter().rposition(|(_, invoke)| *invoke) {
-        let Value::Function(name) = &values[position].0 else {
-            return Err(LanguageError::new(
-                line,
-                format!(
-                    "'cum' functionem requirit, sed genus '{}' inventum est",
-                    values[position].0.data_type().name()
-                ),
-            ));
-        };
-        let name = name.clone();
-        let arity = interpreter
-            .functions
-            .get(&name)
-            .map(|function| function.parameters.len())
-            .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est")))?;
+        let arity = invocation_arity(&values[position].0, line, interpreter)?;
         let available = values.len().saturating_sub(position + 1);
         if available < arity {
+            let expected = match &values[position].0 {
+                Value::Function(name) => format!("Functio {name} {arity} parametros"),
+                Value::Collection(_) => "Collectio unum indicem".into(),
+                _ => unreachable!("invocation_arity valorem invocabilem probavit"),
+            };
             return Err(LanguageError::new(
                 line,
-                format!("Functio {name} {arity} parametros exspectat, sed {available} accepit"),
+                format!("{expected} exspectat, sed {available} accepit"),
             ));
         }
         let nested_arguments: Vec<Value> = values
             .drain(position + 1..position + 1 + arity)
             .map(|(value, _)| value)
             .collect();
-        let result = call_named_function(&name, nested_arguments, line, interpreter)?;
+        let callee = values[position].0.clone();
+        let result = call_invocable_value(callee, nested_arguments, line, interpreter)?;
         values[position] = (result, false);
     }
 
     Ok(values.into_iter().map(|(value, _)| value).collect())
 }
 
-fn call_function_value(
+fn invocation_arity(
+    callee: &Value,
+    line: usize,
+    interpreter: &Interpreter<'_>,
+) -> Result<usize, LanguageError> {
+    match callee {
+        Value::Function(name) => interpreter
+            .functions
+            .get(name)
+            .map(|function| function.parameters.len())
+            .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est"))),
+        Value::Collection(_) => Ok(1),
+        _ => Err(LanguageError::new(
+            line,
+            format!(
+                "'cum' functionem vel collectionem requirit, sed genus '{}' inventum est",
+                callee.data_type().name()
+            ),
+        )),
+    }
+}
+
+fn call_invocable_value(
     callee: Value,
     arguments: Vec<Value>,
     line: usize,
     interpreter: &mut Interpreter,
 ) -> Result<Value, LanguageError> {
-    let Value::Function(name) = callee else {
+    match callee {
+        Value::Function(name) => call_named_function(&name, arguments, line, interpreter),
+        Value::Collection(elements) => access_collection(&elements, &arguments, line),
+        other => Err(LanguageError::new(
+            line,
+            format!(
+                "Invocatio functionem vel collectionem requirit, sed genus '{}' inventum est",
+                other.data_type().name()
+            ),
+        )),
+    }
+}
+
+fn access_collection(
+    elements: &[Value],
+    arguments: &[Value],
+    line: usize,
+) -> Result<Value, LanguageError> {
+    if arguments.len() != 1 {
         return Err(LanguageError::new(
             line,
             format!(
-                "Invocatio functionem requirit, sed genus '{}' inventum est",
-                callee.data_type().name()
+                "Collectio unum indicem exspectat, sed {} accepit",
+                arguments.len()
+            ),
+        ));
+    }
+
+    let index = validated_collection_index(&arguments[0], elements.len(), line)?;
+    Ok(elements[index].clone())
+}
+
+fn validated_collection_index(
+    value: &Value,
+    collection_length: usize,
+    line: usize,
+) -> Result<usize, LanguageError> {
+    let Value::Numerus(index) = value else {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Index collectionis numerus esse debet, sed genus '{}' inventum est",
+                value.data_type().name()
             ),
         ));
     };
-    call_named_function(&name, arguments, line, interpreter)
+    if *index < 0.0 || index.fract() != 0.0 || *index > usize::MAX as f64 {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Index collectionis integer non negativus esse debet, sed {index} inventus est"
+            ),
+        ));
+    }
+
+    let index = *index as usize;
+    if index >= collection_length {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Index {index} extra collectionem cum {} elementis est",
+                collection_length
+            ),
+        ));
+    }
+    Ok(index)
 }
 
 fn call_named_function(
@@ -976,6 +1131,17 @@ fn call_named_function(
                     }
                 }
                 Value::Textus(received)
+            }
+        }
+        FunctionImplementation::Numera => {
+            let value = values
+                .into_iter()
+                .next()
+                .expect("functio numera unum valorem probatum accepit");
+            match value {
+                Value::Collection(elements) => Value::Numerus(elements.len() as f64),
+                Value::Nihil => Value::Numerus(0.0),
+                _ => unreachable!("parameter functionis numera collectionem probavit"),
             }
         }
     };
@@ -1286,10 +1452,9 @@ fn values_equal(
         (Value::Veritas(left), Value::Veritas(right)) => Ok(left == right),
         (Value::Nihil, Value::Nihil) => Ok(true),
         (Value::Function(left), Value::Function(right)) => Ok(left == right),
-        (Value::Collection(_), Value::Collection(_)) => Err(LanguageError::new(
-            line,
-            "Comparatio collectionum nondum permittitur",
-        )),
+        (Value::Collection(left), Value::Collection(right)) => {
+            Ok(collection_values_equal(left, right))
+        }
         _ => Err(LanguageError::new(
             line,
             format!(
@@ -1299,6 +1464,26 @@ fn values_equal(
                 right.data_type().name(),
             ),
         )),
+    }
+}
+
+fn collection_values_equal(left: &[Value], right: &[Value]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| structural_values_equal(left, right))
+}
+
+fn structural_values_equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Numerus(left), Value::Numerus(right)) => left == right,
+        (Value::Textus(left), Value::Textus(right)) => left == right,
+        (Value::Veritas(left), Value::Veritas(right)) => left == right,
+        (Value::Nihil, Value::Nihil) => true,
+        (Value::Function(left), Value::Function(right)) => left == right,
+        (Value::Collection(left), Value::Collection(right)) => collection_values_equal(left, right),
+        _ => false,
     }
 }
 
@@ -1393,9 +1578,11 @@ fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
             }
             Statement::FunctionDefinition { .. }
             | Statement::Add { .. }
+            | Statement::Remove { .. }
             | Statement::Praeteri(_)
             | Statement::Exi(_)
             | Statement::Assignment { .. }
+            | Statement::CollectionElementAssignment { .. }
             | Statement::Return { .. }
             | Statement::Expression { .. } => {}
         }
@@ -1418,6 +1605,12 @@ fn collect_statement_references(statements: &[Statement], references: &mut Vec<S
                 collect_expression_references(value, references);
                 references.push(collection.clone());
             }
+            Statement::Remove {
+                collection, index, ..
+            } => {
+                references.push(collection.clone());
+                collect_expression_references(index, references);
+            }
             Statement::Declaration { initializer, .. } => {
                 collect_initializer_references(initializer, references);
             }
@@ -1426,6 +1619,16 @@ fn collect_statement_references(statements: &[Statement], references: &mut Vec<S
             } => {
                 references.push(name.clone());
                 collect_initializer_references(initializer, references);
+            }
+            Statement::CollectionElementAssignment {
+                collection,
+                index,
+                value,
+                ..
+            } => {
+                references.push(collection.clone());
+                collect_expression_references(index, references);
+                collect_expression_references(value, references);
             }
             Statement::Conditional {
                 branches,
@@ -1533,12 +1736,7 @@ fn append_value(output: &mut String, value: &Value, line: usize) -> Result<(), L
         Value::Veritas(true) => output.push_str("verum"),
         Value::Veritas(false) => output.push_str("falsum"),
         Value::Nihil => output.push_str("nihil"),
-        Value::Collection(_) => {
-            return Err(LanguageError::new(
-                line,
-                "'dic' collectionem directe ostendere non potest",
-            ));
-        }
+        Value::Collection(elements) => append_collection(output, elements),
         Value::Function(_) => {
             return Err(LanguageError::new(
                 line,
@@ -1547,4 +1745,31 @@ fn append_value(output: &mut String, value: &Value, line: usize) -> Result<(), L
         }
     }
     Ok(())
+}
+
+fn append_collection(output: &mut String, elements: &[Value]) {
+    output.push('(');
+    for (index, element) in elements.iter().enumerate() {
+        if index > 0 {
+            output.push_str(", ");
+        }
+        append_collection_element(output, element);
+    }
+    output.push(')');
+}
+
+fn append_collection_element(output: &mut String, value: &Value) {
+    match value {
+        Value::Numerus(number) => output.push_str(&number.to_string()),
+        Value::Textus(text) => {
+            output.push('"');
+            output.push_str(text);
+            output.push('"');
+        }
+        Value::Veritas(true) => output.push_str("verum"),
+        Value::Veritas(false) => output.push_str("falsum"),
+        Value::Nihil => output.push_str("nihil"),
+        Value::Collection(elements) => append_collection(output, elements),
+        Value::Function(name) => output.push_str(&function_reference_name(name)),
+    }
 }
