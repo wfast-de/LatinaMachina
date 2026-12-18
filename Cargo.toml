@@ -6,5 +6,8 @@ edition = "2024"
 description = "An experimental interpreted programming language inspired by Latin"
 readme = "README.md"
 license = "Apache-2.0"
+repository = "https://github.com/wfast-de/LatinaMachina"
+homepage = "https://github.com/wfast-de/LatinaMachina"
+documentation = "https://docs.rs/latinamachina"
 
 [dependencies]

@@ -1,23 +1,24 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use crate::{
     ArithmeticOperator, CollectExpression, ComparisonOperator, DataType, Expression,
-    GrammaticalNumber, Initializer, LanguageError, LogicalOperator, LoopReference, LoopTarget,
-    RepeatSource, Statement, Value,
+    FunctionParameter, GrammaticalNumber, Initializer, LanguageError, LogicalOperator,
+    LoopReference, LoopTarget, RepeatSource, Statement, Value,
 };
 
 pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
     let mut interpreter = Interpreter::new();
     let control = interpreter.execute(program)?;
-    debug_assert_eq!(control, LoopControl::None);
+    debug_assert!(matches!(control, LoopControl::None));
     Ok(interpreter.output)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum LoopControl {
     None,
     Continue(usize),
     Break(usize),
+    Return(Value),
 }
 
 enum RepeatIteration {
@@ -42,9 +43,18 @@ struct LoopFrame {
     index: Option<usize>,
 }
 
+#[derive(Clone)]
+struct Function {
+    parameters: Vec<FunctionParameter>,
+    expected_return_type: Option<DataType>,
+    body: Vec<Statement>,
+    line: usize,
+}
+
 struct Interpreter {
     output: String,
     data: Environment,
+    functions: HashMap<String, Function>,
     loop_frames: Vec<LoopFrame>,
 }
 
@@ -53,6 +63,7 @@ impl Interpreter {
         Self {
             output: String::new(),
             data: Environment::new(),
+            functions: HashMap::new(),
             loop_frames: Vec::new(),
         }
     }
@@ -119,8 +130,7 @@ impl Interpreter {
         for statement in statements {
             match statement {
                 Statement::Scribe { expression, line } => {
-                    let value =
-                        evaluate_expression(expression, &self.data, &self.loop_frames, *line)?;
+                    let value = evaluate_expression(expression, self, *line)?;
                     append_value(&mut self.output, &value, *line)?;
                     self.output.push('\n');
                 }
@@ -135,7 +145,7 @@ impl Interpreter {
                     collection,
                     line,
                 } => {
-                    let value = evaluate_expression(value, &self.data, &self.loop_frames, *line)?;
+                    let value = evaluate_expression(value, self, *line)?;
                     let target = self
                         .data
                         .get_mut(collection)
@@ -290,12 +300,7 @@ impl Interpreter {
                 } => {
                     let mut branch_executed = false;
                     for branch in branches {
-                        if evaluate_condition(
-                            &branch.condition,
-                            &self.data,
-                            &self.loop_frames,
-                            branch.line,
-                        )? {
+                        if evaluate_condition(&branch.condition, self, branch.line)? {
                             let control = self.execute(&branch.body)?;
                             if control != LoopControl::None {
                                 return Ok(control);
@@ -311,6 +316,40 @@ impl Interpreter {
                             return Ok(control);
                         }
                     }
+                }
+                Statement::FunctionDefinition {
+                    name,
+                    parameters,
+                    expected_return_type,
+                    body,
+                    line,
+                } => {
+                    if self.functions.contains_key(name) {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!("Functio {name} iam definita est"),
+                        ));
+                    }
+                    let parameters = parameters
+                        .clone()
+                        .unwrap_or_else(|| infer_parameters(body, &self.data));
+                    self.functions.insert(
+                        name.clone(),
+                        Function {
+                            parameters,
+                            expected_return_type: *expected_return_type,
+                            body: body.clone(),
+                            line: *line,
+                        },
+                    );
+                }
+                Statement::Return { expression, line } => {
+                    return Ok(LoopControl::Return(evaluate_expression(
+                        expression, self, *line,
+                    )?));
+                }
+                Statement::Expression { expression, line } => {
+                    evaluate_expression(expression, self, *line)?;
                 }
             }
         }
@@ -348,9 +387,8 @@ fn execute_repeat(
             }
         }
         RepeatSource::Range { start, end } => {
-            let start =
-                evaluate_expression(start, &interpreter.data, &interpreter.loop_frames, line)?;
-            let end = evaluate_expression(end, &interpreter.data, &interpreter.loop_frames, line)?;
+            let start = evaluate_expression(start, interpreter, line)?;
+            let end = evaluate_expression(end, interpreter, line)?;
             let Value::Numerus(start) = start else {
                 return Err(range_type_error(line, "initialis", start.data_type()));
             };
@@ -382,12 +420,7 @@ fn execute_repeat(
             }
         }
         RepeatSource::Collection(collection) => {
-            let collection = evaluate_expression(
-                collection,
-                &interpreter.data,
-                &interpreter.loop_frames,
-                line,
-            )?;
+            let collection = evaluate_expression(collection, interpreter, line)?;
             let elements = match collection {
                 Value::Collection(elements) => elements,
                 Value::Nihil => Vec::new(),
@@ -437,12 +470,7 @@ fn evaluate_initializer(
 ) -> Result<(Value, LoopControl), LanguageError> {
     match initializer {
         Initializer::Expression(expression) => Ok((
-            evaluate_expression(
-                expression,
-                &interpreter.data,
-                &interpreter.loop_frames,
-                line,
-            )?,
+            evaluate_expression(expression, interpreter, line)?,
             LoopControl::None,
         )),
         Initializer::Collect(CollectExpression {
@@ -472,13 +500,8 @@ fn execute_repeat_iteration(
 
     let result = interpreter.execute(body).and_then(|control| match control {
         LoopControl::None => match result_expression {
-            Some(expression) => evaluate_expression(
-                expression,
-                &interpreter.data,
-                &interpreter.loop_frames,
-                line,
-            )
-            .map(|value| RepeatIteration::Completed(Some(value))),
+            Some(expression) => evaluate_expression(expression, interpreter, line)
+                .map(|value| RepeatIteration::Completed(Some(value))),
             None => Ok(RepeatIteration::Completed(None)),
         },
         LoopControl::Continue(1) => Ok(RepeatIteration::Continue),
@@ -489,6 +512,7 @@ fn execute_repeat_iteration(
         LoopControl::Break(distance) => {
             Ok(RepeatIteration::Propagate(LoopControl::Break(distance - 1)))
         }
+        LoopControl::Return(value) => Ok(RepeatIteration::Propagate(LoopControl::Return(value))),
     });
 
     interpreter.loop_frames.pop();
@@ -517,11 +541,10 @@ fn apply_repeat_iteration(
 
 fn evaluate_condition(
     expression: &Expression,
-    data: &Environment,
-    loop_frames: &[LoopFrame],
+    interpreter: &mut Interpreter,
     line: usize,
 ) -> Result<bool, LanguageError> {
-    let value = evaluate_expression(expression, data, loop_frames, line)?;
+    let value = evaluate_expression(expression, interpreter, line)?;
     match value {
         Value::Veritas(value) => Ok(value),
         other => Err(LanguageError::new(
@@ -536,22 +559,24 @@ fn evaluate_condition(
 
 fn evaluate_expression(
     expression: &Expression,
-    data: &Environment,
-    loop_frames: &[LoopFrame],
+    interpreter: &mut Interpreter,
     line: usize,
 ) -> Result<Value, LanguageError> {
     match expression {
         Expression::Literal(value) => Ok(value.clone()),
-        Expression::Reference(name) => data
+        Expression::Reference(name) => interpreter
+            .data
             .get(name)
             .cloned()
             .ok_or_else(|| undeclared_reference(line, name)),
-        Expression::Pars(reference) => loop_value(loop_frames, *reference, line),
-        Expression::Index(reference) => collection_index(loop_frames, *reference, line),
+        Expression::Pars(reference) => loop_value(&interpreter.loop_frames, *reference, line),
+        Expression::Index(reference) => {
+            collection_index(&interpreter.loop_frames, *reference, line)
+        }
         Expression::Collection(elements) => {
             let mut values = Vec::with_capacity(elements.len());
             for element in elements {
-                values.push(evaluate_expression(element, data, loop_frames, line)?);
+                values.push(evaluate_expression(element, interpreter, line)?);
             }
             Ok(Value::Collection(values))
         }
@@ -560,8 +585,8 @@ fn evaluate_expression(
             operator,
             right,
         } => {
-            let left = evaluate_expression(left, data, loop_frames, line)?;
-            let right = evaluate_expression(right, data, loop_frames, line)?;
+            let left = evaluate_expression(left, interpreter, line)?;
+            let right = evaluate_expression(right, interpreter, line)?;
             let result = match operator {
                 ComparisonOperator::Equal => values_equal(&left, &right, *operator, line)?,
                 ComparisonOperator::NotEqual => !values_equal(&left, &right, *operator, line)?,
@@ -600,7 +625,7 @@ fn evaluate_expression(
             operator,
             right,
         } => {
-            let left = evaluate_expression(left, data, loop_frames, line)?;
+            let left = evaluate_expression(left, interpreter, line)?;
             let Value::Veritas(left) = left else {
                 return Err(logical_type_error(line, *operator, left.data_type()));
             };
@@ -611,7 +636,7 @@ fn evaluate_expression(
                 return Ok(Value::Veritas(left));
             }
 
-            let right = evaluate_expression(right, data, loop_frames, line)?;
+            let right = evaluate_expression(right, interpreter, line)?;
             let Value::Veritas(right) = right else {
                 return Err(logical_type_error(line, *operator, right.data_type()));
             };
@@ -624,7 +649,7 @@ fn evaluate_expression(
             Ok(Value::Veritas(result))
         }
         Expression::Not(expression) => {
-            let value = evaluate_expression(expression, data, loop_frames, line)?;
+            let value = evaluate_expression(expression, interpreter, line)?;
             let Value::Veritas(value) = value else {
                 return Err(LanguageError::new(
                     line,
@@ -641,8 +666,8 @@ fn evaluate_expression(
             operator,
             right,
         } => {
-            let left = evaluate_expression(left, data, loop_frames, line)?;
-            let right = evaluate_expression(right, data, loop_frames, line)?;
+            let left = evaluate_expression(left, interpreter, line)?;
+            let right = evaluate_expression(right, interpreter, line)?;
             let (Value::Numerus(left), Value::Numerus(right)) = (&left, &right) else {
                 return Err(LanguageError::new(
                     line,
@@ -677,7 +702,7 @@ fn evaluate_expression(
             Ok(Value::Numerus(result))
         }
         Expression::Negate(expression) => {
-            let value = evaluate_expression(expression, data, loop_frames, line)?;
+            let value = evaluate_expression(expression, interpreter, line)?;
             let Value::Numerus(value) = value else {
                 return Err(LanguageError::new(
                     line,
@@ -694,17 +719,125 @@ fn evaluate_expression(
             otherwise,
         } => {
             for branch in branches {
-                if evaluate_condition(&branch.condition, data, loop_frames, branch.line)? {
-                    return evaluate_expression(&branch.value, data, loop_frames, branch.line);
+                if evaluate_condition(&branch.condition, interpreter, branch.line)? {
+                    return evaluate_expression(&branch.value, interpreter, branch.line);
                 }
             }
 
             match otherwise {
-                Some(value) => evaluate_expression(value, data, loop_frames, line),
+                Some(value) => evaluate_expression(value, interpreter, line),
                 None => Ok(Value::Nihil),
             }
         }
+        Expression::Call {
+            function,
+            arguments,
+            line,
+        } => call_function(function, arguments, *line, interpreter),
     }
+}
+
+fn call_function(
+    name: &str,
+    arguments: &[Expression],
+    line: usize,
+    interpreter: &mut Interpreter,
+) -> Result<Value, LanguageError> {
+    let function = interpreter
+        .functions
+        .get(name)
+        .cloned()
+        .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est")))?;
+
+    if arguments.len() != function.parameters.len() {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Functio {name} {} parametros exspectat, sed {} accepit",
+                function.parameters.len(),
+                arguments.len()
+            ),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(arguments.len());
+    for argument in arguments {
+        values.push(evaluate_expression(argument, interpreter, line)?);
+    }
+
+    for (parameter, value) in function.parameters.iter().zip(&values) {
+        if let Some(expected_type) = parameter.expected_type
+            && value.data_type() != expected_type
+            && value.data_type() != DataType::Nihil
+        {
+            return Err(LanguageError::new(
+                line,
+                format!(
+                    "Parameter {} functionis {name} genus '{}' requirit, sed genus '{}' accepit",
+                    parameter.name,
+                    expected_type.name(),
+                    value.data_type().name()
+                ),
+            ));
+        }
+    }
+
+    interpreter.data.push_scope();
+    for (parameter, value) in function.parameters.iter().zip(values) {
+        let declared = interpreter.data.declare(
+            parameter.name.clone(),
+            value,
+            parameter.expected_type,
+            GrammaticalNumber::Singular,
+        );
+        debug_assert!(declared);
+    }
+
+    let result = execute_function_body(&function.body, interpreter);
+    interpreter.data.pop_scope();
+    let value = result?;
+
+    if let Some(expected_type) = function.expected_return_type
+        && value.data_type() != expected_type
+        && value.data_type() != DataType::Nihil
+    {
+        return Err(LanguageError::new(
+            function.line,
+            format!(
+                "Functio {name} genus '{}' reddere debet, sed genus '{}' reddidit",
+                expected_type.name(),
+                value.data_type().name()
+            ),
+        ));
+    }
+
+    Ok(value)
+}
+
+fn execute_function_body(
+    body: &[Statement],
+    interpreter: &mut Interpreter,
+) -> Result<Value, LanguageError> {
+    for (index, statement) in body.iter().enumerate() {
+        if index + 1 == body.len()
+            && let Statement::Expression { expression, line } = statement
+        {
+            return evaluate_expression(expression, interpreter, *line);
+        }
+
+        match interpreter.execute(std::slice::from_ref(statement))? {
+            LoopControl::None => {}
+            LoopControl::Return(value) => return Ok(value),
+            LoopControl::Continue(_) | LoopControl::Break(_) => {
+                return Err(LanguageError::new(
+                    1,
+                    "Imperium ansae corpus functionis inopinate reliquit",
+                ));
+            }
+        }
+    }
+
+    Ok(Value::Nihil)
 }
 
 fn validate_expression_result_types(
@@ -778,6 +911,7 @@ fn expression_result_types(
             }
             types
         }
+        Expression::Call { .. } => Vec::new(),
     };
     Ok(types)
 }
@@ -959,6 +1093,169 @@ fn primitive_values_equal(left: &Value, right: &Value) -> bool {
         (Value::Veritas(left), Value::Veritas(right)) => left == right,
         (Value::Nihil, Value::Nihil) => true,
         _ => false,
+    }
+}
+
+fn infer_parameters(body: &[Statement], outer: &Environment) -> Vec<FunctionParameter> {
+    let mut local_names = HashSet::new();
+    collect_local_names(body, &mut local_names);
+
+    let mut references = Vec::new();
+    collect_statement_references(body, &mut references);
+
+    let mut seen = HashSet::new();
+    references
+        .into_iter()
+        .filter(|name| {
+            !local_names.contains(name) && outer.get(name).is_none() && seen.insert(name.clone())
+        })
+        .map(|name| FunctionParameter {
+            name,
+            expected_type: None,
+        })
+        .collect()
+}
+
+fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
+    for statement in statements {
+        match statement {
+            Statement::Declaration {
+                name, initializer, ..
+            } => {
+                names.insert(name.clone());
+                if let Initializer::Collect(collect) = initializer {
+                    collect_local_names(&collect.body, names);
+                }
+            }
+            Statement::Repeat { body, .. } => collect_local_names(body, names),
+            Statement::Conditional {
+                branches,
+                otherwise,
+            } => {
+                for branch in branches {
+                    collect_local_names(&branch.body, names);
+                }
+                if let Some(otherwise) = otherwise {
+                    collect_local_names(otherwise, names);
+                }
+            }
+            Statement::FunctionDefinition { .. }
+            | Statement::Scribe { .. }
+            | Statement::Add { .. }
+            | Statement::Praeteri(_)
+            | Statement::Exi(_)
+            | Statement::Assignment { .. }
+            | Statement::Return { .. }
+            | Statement::Expression { .. } => {}
+        }
+    }
+}
+
+fn collect_statement_references(statements: &[Statement], references: &mut Vec<String>) {
+    for statement in statements {
+        match statement {
+            Statement::Scribe { expression, .. }
+            | Statement::Return { expression, .. }
+            | Statement::Expression { expression, .. } => {
+                collect_expression_references(expression, references);
+            }
+            Statement::Repeat { source, body, .. } => {
+                collect_repeat_references(source, references);
+                collect_statement_references(body, references);
+            }
+            Statement::Add {
+                value, collection, ..
+            } => {
+                collect_expression_references(value, references);
+                references.push(collection.clone());
+            }
+            Statement::Declaration { initializer, .. } => {
+                collect_initializer_references(initializer, references);
+            }
+            Statement::Assignment {
+                name, initializer, ..
+            } => {
+                references.push(name.clone());
+                collect_initializer_references(initializer, references);
+            }
+            Statement::Conditional {
+                branches,
+                otherwise,
+            } => {
+                for branch in branches {
+                    collect_expression_references(&branch.condition, references);
+                    collect_statement_references(&branch.body, references);
+                }
+                if let Some(otherwise) = otherwise {
+                    collect_statement_references(otherwise, references);
+                }
+            }
+            Statement::FunctionDefinition { .. } | Statement::Praeteri(_) | Statement::Exi(_) => {}
+        }
+    }
+}
+
+fn collect_initializer_references(initializer: &Initializer, references: &mut Vec<String>) {
+    match initializer {
+        Initializer::Expression(expression) => {
+            collect_expression_references(expression, references);
+        }
+        Initializer::Collect(collect) => {
+            collect_repeat_references(&collect.source, references);
+            collect_statement_references(&collect.body, references);
+            collect_expression_references(&collect.value, references);
+        }
+    }
+}
+
+fn collect_repeat_references(source: &RepeatSource, references: &mut Vec<String>) {
+    match source {
+        RepeatSource::Count(_) => {}
+        RepeatSource::Range { start, end } => {
+            collect_expression_references(start, references);
+            collect_expression_references(end, references);
+        }
+        RepeatSource::Collection(expression) => {
+            collect_expression_references(expression, references);
+        }
+    }
+}
+
+fn collect_expression_references(expression: &Expression, references: &mut Vec<String>) {
+    match expression {
+        Expression::Reference(name) => references.push(name.clone()),
+        Expression::Collection(elements) => {
+            for element in elements {
+                collect_expression_references(element, references);
+            }
+        }
+        Expression::Comparison { left, right, .. }
+        | Expression::Logical { left, right, .. }
+        | Expression::Arithmetic { left, right, .. } => {
+            collect_expression_references(left, references);
+            collect_expression_references(right, references);
+        }
+        Expression::Not(expression) | Expression::Negate(expression) => {
+            collect_expression_references(expression, references);
+        }
+        Expression::Conditional {
+            branches,
+            otherwise,
+        } => {
+            for branch in branches {
+                collect_expression_references(&branch.condition, references);
+                collect_expression_references(&branch.value, references);
+            }
+            if let Some(otherwise) = otherwise {
+                collect_expression_references(otherwise, references);
+            }
+        }
+        Expression::Call { arguments, .. } => {
+            for argument in arguments {
+                collect_expression_references(argument, references);
+            }
+        }
+        Expression::Literal(_) | Expression::Pars(_) | Expression::Index(_) => {}
     }
 }
 

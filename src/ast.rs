@@ -94,6 +94,17 @@ pub enum Expression {
         branches: Vec<ConditionalExpressionBranch>,
         otherwise: Option<Box<Expression>>,
     },
+    Call {
+        function: String,
+        arguments: Vec<Expression>,
+        line: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionParameter {
+    pub name: String,
+    pub expected_type: Option<DataType>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,5 +194,20 @@ pub enum Statement {
     Conditional {
         branches: Vec<ConditionalBranch>,
         otherwise: Option<Vec<Statement>>,
+    },
+    FunctionDefinition {
+        name: String,
+        parameters: Option<Vec<FunctionParameter>>,
+        expected_return_type: Option<DataType>,
+        body: Vec<Statement>,
+        line: usize,
+    },
+    Return {
+        expression: Expression,
+        line: usize,
+    },
+    Expression {
+        expression: Expression,
+        line: usize,
     },
 }

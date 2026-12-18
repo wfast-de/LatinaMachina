@@ -21,15 +21,37 @@ The language currently supports:
 - contextual collecting loops after `sint` and `fiunt`;
 - nested blocks and access to current and prior loop values;
 - collection construction and mutation with `sint`, `fiunt`, and `adde`;
-- loop control with `praeteri` and `exi`.
+- loop control with `praeteri` and `exi`;
+- functions with inferred or explicit parameters, return types, and recursion.
 
-Keywords are lowercase and data identifiers begin with an uppercase letter.
-Names are case-sensitive. Like Python, indentation defines blocks. A block may
-use any positive number of spaces, but all statements at the same level must
-use exactly the same indentation. Tabs are not allowed. The former `finis`
-keyword no longer exists.
+Keywords and function identifiers are lowercase; data identifiers and function
+parameters begin with an uppercase letter. Names are case-sensitive. Like
+Python, indentation defines blocks. A block may use any positive number of
+spaces, but all statements at the same level must use exactly the same
+indentation. Tabs are not allowed. The former `finis` keyword no longer exists.
 
-Function declarations and user input are not defined yet.
+User input is not defined yet.
+
+## Comments
+
+`#` starts a comment that continues to the end of the line. It may appear on
+its own or after code. A `#` inside a string remains part of that string:
+
+```text
+# a comment on its own line
+Aetas sit 40 # a comment after code
+Signum sit "#"
+```
+
+A `#` on a line by itself starts a multiline comment. Its indented body is
+ignored until the indentation returns to the level of the `#`:
+
+```text
+#
+    This entire indented section is ignored.
+    Its contents do not need to be valid LatinaMachina syntax.
+scribe "Salve"
+```
 
 ## Example
 
@@ -258,6 +280,65 @@ adde 7 ad Effectus
 
 The same operation remains invalid for a singular value declared with `sit`.
 
+## Functions
+
+A lowercase name followed by an indented body defines a function. The value of
+the final expression is returned:
+
+```text
+additio
+    A + B
+```
+
+Data identifiers used by the body but not declared locally or available in an
+outer scope become implicit parameters. Their order is the order of their first
+occurrence. The function above therefore expects `A` followed by `B`.
+
+Arguments follow the function name directly:
+
+```text
+scribe additio 20 22
+```
+
+Ordinary parentheses group complex argument expressions; they are not required
+for the call itself:
+
+```text
+scribe additio (A + 1) (B * 2)
+```
+
+Parameters and their types may instead be declared explicitly with `accipit`:
+
+```text
+additio A numerus et B numerus accipit
+    A + B
+```
+
+An explicit signature disables implicit parameters, allowing unknown data names
+in the body to be reported as errors. The optional `reddit` clause declares the
+return type:
+
+```text
+additio A numerus et B numerus accipit et numerum reddit
+    A + B
+```
+
+The supported return annotations are `numerum`, `textum`, `veritatem`, and
+`nihil`. Without `reddit`, the result type remains dynamic. `redde` returns a
+value before the end of the body:
+
+```text
+absolutum numerum reddit
+    si A < 0
+        redde -A
+
+    A
+```
+
+A function with no implicit or explicit parameters is invoked by its name and
+is evaluated anew on every invocation. Functions may invoke themselves
+recursively. Passing functions themselves as data is not defined yet.
+
 ## Conditions and logical operators
 
 Conditions may contain comparisons and four Latin logical operators:
@@ -295,8 +376,20 @@ cargo test
 
 ## Run a program
 
-The interpreter reads a LatinaMachina program from standard input. On Linux,
-macOS, or Git Bash:
+Pass the LatinaMachina source file to the interpreter:
+
+```console
+latinamachina examples/arithmetic.latina
+```
+
+When running through Cargo, place the path after `--`:
+
+```console
+cargo run --quiet -- examples/arithmetic.latina
+```
+
+Without a file argument, the interpreter continues to read the program from
+standard input. On Linux, macOS, or Git Bash:
 
 ```console
 cargo run --quiet < examples/programm.latina

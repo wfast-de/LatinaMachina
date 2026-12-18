@@ -1,0 +1,19 @@
+# Implicit parameters follow their first occurrence in the body.
+additio
+    A + B
+
+# Parameters and the return type may be declared explicitly.
+factorialis N numerus accipit et numerum reddit
+    si N <= 1
+        redde 1
+
+    N * factorialis (N - 1)
+
+# A function without free data identifiers has no parameters.
+responsum numerum reddit
+    Fundamentum sit 40
+    Fundamentum + 2
+
+scribe additio 20 22
+scribe factorialis 5
+scribe responsum

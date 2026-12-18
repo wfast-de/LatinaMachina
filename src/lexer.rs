@@ -34,6 +34,12 @@ pub(crate) enum TokenKind {
     Numerus,
     Textus,
     Veritas,
+    Accipit,
+    Reddit,
+    Redde,
+    Numerum,
+    Textum,
+    Veritatem,
     GreaterThan,
     GreaterThanOrEqual,
     LessThan,
@@ -47,6 +53,7 @@ pub(crate) enum TokenKind {
     LeftParen,
     RightParen,
     Identifier(String),
+    FunctionIdentifier(String),
     Number(f64),
     String(String),
 }
@@ -68,11 +75,36 @@ impl Token {
 pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
     let mut tokens = Vec::new();
     let mut indentation_levels = vec![0];
+    let mut block_comment_indentation = None;
     let mut last_line = 1;
 
-    for (line_index, line) in source.lines().enumerate() {
+    for (line_index, original_line) in source.lines().enumerate() {
         let line_number = line_index + 1;
         last_line = line_number;
+        let original_indentation = original_line
+            .chars()
+            .take_while(|character| *character == ' ')
+            .count();
+
+        if let Some(comment_indentation) = block_comment_indentation {
+            if original_line.trim().is_empty() || original_indentation > comment_indentation {
+                continue;
+            }
+            block_comment_indentation = None;
+        }
+
+        let line = match comment_start(original_line) {
+            Some(position) => {
+                let before_comment = &original_line[..position];
+                let after_marker = &original_line[position + 1..];
+                if before_comment.trim().is_empty() && after_marker.trim().is_empty() {
+                    block_comment_indentation = Some(original_indentation);
+                    continue;
+                }
+                before_comment
+            }
+            None => original_line,
+        };
         let characters: Vec<char> = line.chars().collect();
 
         if let Some(tab_position) = characters.iter().position(|character| *character == '\t') {
@@ -244,6 +276,12 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
                 "numerus" => TokenKind::Numerus,
                 "textus" => TokenKind::Textus,
                 "veritas" => TokenKind::Veritas,
+                "accipit" => TokenKind::Accipit,
+                "reddit" => TokenKind::Reddit,
+                "redde" => TokenKind::Redde,
+                "numerum" => TokenKind::Numerum,
+                "textum" => TokenKind::Textum,
+                "veritatem" => TokenKind::Veritatem,
                 "aequalis" => TokenKind::Aequalis,
                 "inaequalis" => TokenKind::Inaequalis,
                 _ => classify_word(word, line_number, start + 1, position)?,
@@ -276,6 +314,20 @@ pub(crate) fn lex(source: &str) -> Result<Vec<Token>, LanguageError> {
     }
 
     Ok(tokens)
+}
+
+fn comment_start(line: &str) -> Option<usize> {
+    let mut in_string = false;
+
+    for (position, character) in line.char_indices() {
+        match character {
+            '"' => in_string = !in_string,
+            '#' if !in_string => return Some(position),
+            _ => {}
+        }
+    }
+
+    None
 }
 
 fn is_symbol_start(character: char) -> bool {
@@ -355,6 +407,13 @@ fn classify_word(
 
     if word.chars().next().is_some_and(char::is_uppercase) {
         return Ok(TokenKind::Identifier(word));
+    }
+
+    if word
+        .chars()
+        .all(|character| character.is_lowercase() || character.is_ascii_digit() || character == '_')
+    {
+        return Ok(TokenKind::FunctionIdentifier(word));
     }
 
     Err(LanguageError::at(

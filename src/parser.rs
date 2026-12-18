@@ -1,7 +1,8 @@
 use crate::{
     ArithmeticOperator, CollectExpression, ComparisonOperator, ConditionalBranch,
-    ConditionalExpressionBranch, DataType, Expression, GrammaticalNumber, Initializer,
-    LanguageError, LogicalOperator, LoopReference, LoopTarget, RepeatSource, Statement, Value,
+    ConditionalExpressionBranch, DataType, Expression, FunctionParameter, GrammaticalNumber,
+    Initializer, LanguageError, LogicalOperator, LoopReference, LoopTarget, RepeatSource,
+    Statement, Value,
     lexer::{Token, TokenKind},
 };
 
@@ -30,6 +31,7 @@ struct Parser {
 struct ParseContext {
     loops: Vec<LoopCapabilities>,
     expression: ExpressionContext,
+    function_depth: usize,
 }
 
 struct LoopCapabilities {
@@ -70,7 +72,27 @@ impl Parser {
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
                 TokenKind::Exi => statements.push(self.parse_loop_control(false)?),
                 TokenKind::Si => statements.push(self.parse_conditional()?),
+                TokenKind::Identifier(_) if self.identifier_starts_statement() => {
+                    statements.push(self.parse_declaration()?)
+                }
+                TokenKind::Identifier(_) if self.context.function_depth > 0 => {
+                    statements.push(self.parse_expression_statement()?)
+                }
                 TokenKind::Identifier(_) => statements.push(self.parse_declaration()?),
+                TokenKind::FunctionIdentifier(name)
+                    if self.lowercase_name_precedes_data_declaration() =>
+                {
+                    return Err(token.error(format!(
+                        "Nomen dati {name} littera maiuscula incipere debet"
+                    )));
+                }
+                TokenKind::FunctionIdentifier(_) if self.function_starts_definition() => {
+                    statements.push(self.parse_function_definition()?)
+                }
+                TokenKind::FunctionIdentifier(_) => {
+                    statements.push(self.parse_expression_statement()?)
+                }
+                TokenKind::Redde => statements.push(self.parse_return()?),
                 TokenKind::Pars => {
                     return Err(
                         token.error("Pars legi tantum potest neque declarari aut assignari")
@@ -85,6 +107,9 @@ impl Parser {
                     return Err(
                         token.error("prior sine Pars, exi aut praeteri adhiberi non potest")
                     );
+                }
+                _ if self.context.function_depth > 0 && self.expression_starts_here() => {
+                    statements.push(self.parse_expression_statement()?)
                 }
                 _ => {
                     return Err(token.error("Praeceptum hoc loco exspectatur"));
@@ -661,6 +686,22 @@ impl Parser {
 
         match token.kind {
             TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
+            TokenKind::FunctionIdentifier(function) => {
+                let mut arguments = Vec::new();
+                while self.peek().is_some_and(|next| {
+                    next.line == token.line
+                        && (Self::token_starts_call_argument(&next.kind)
+                            || (arguments.is_empty()
+                                && matches!(next.kind, TokenKind::Minus | TokenKind::Non)))
+                }) {
+                    arguments.push(self.parse_unary(token.line, &function)?);
+                }
+                Ok(Expression::Call {
+                    function,
+                    arguments,
+                    line: token.line,
+                })
+            }
             TokenKind::Pars => Ok(Expression::Pars(self.parse_loop_reference(token.line)?)),
             TokenKind::Index => Ok(Expression::Index(self.parse_index_reference(token.line)?)),
             TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
@@ -783,6 +824,9 @@ impl Parser {
                 ..
             }) => Some((DataType::Nihil, line)),
             Some(token) => {
+                if let TokenKind::FunctionIdentifier(word) = &token.kind {
+                    return Err(token.error(format!("Verbum reservatum ignotum: {word}")));
+                }
                 return Err(token.error(format!(
                     "Declaratio {name} verbum 'sit' aut adnotationem generis explicitam exspectat"
                 )));
@@ -834,6 +878,178 @@ impl Parser {
             number: GrammaticalNumber::Singular,
             line: name_token.line,
         })
+    }
+
+    fn parse_function_definition(&mut self) -> Result<Statement, LanguageError> {
+        let name_token = self.advance();
+        let TokenKind::FunctionIdentifier(name) = name_token.kind else {
+            unreachable!("definitio functionis nomen minusculum requirit");
+        };
+
+        let parameters = if matches!(
+            self.peek().map(|token| &token.kind),
+            Some(
+                TokenKind::Newline | TokenKind::Numerum | TokenKind::Textum | TokenKind::Veritatem
+            )
+        ) || matches!(
+            self.peek().map(|token| &token.kind),
+            Some(TokenKind::Nihil)
+        ) {
+            None
+        } else {
+            let mut parameters = Vec::new();
+            loop {
+                let parameter_token = self.advance_option().ok_or_else(|| {
+                    LanguageError::new(
+                        name_token.line,
+                        format!("Functio {name} parametrum aut 'accipit' exspectat"),
+                    )
+                })?;
+                let TokenKind::Identifier(parameter_name) = &parameter_token.kind else {
+                    return Err(parameter_token.error(format!(
+                        "Functio {name} nomen parametri littera maiuscula exspectat"
+                    )));
+                };
+                let parameter_name = parameter_name.clone();
+                if parameters
+                    .iter()
+                    .any(|parameter: &FunctionParameter| parameter.name == parameter_name)
+                {
+                    return Err(parameter_token.error(format!(
+                        "Parameter {parameter_name} in functione {name} iteratur"
+                    )));
+                }
+                let expected_type = self.parse_optional_parameter_type();
+                parameters.push(FunctionParameter {
+                    name: parameter_name,
+                    expected_type,
+                });
+
+                match self.peek().map(|token| &token.kind) {
+                    Some(TokenKind::Et) => {
+                        self.advance();
+                    }
+                    Some(TokenKind::Accipit) => {
+                        self.advance();
+                        break;
+                    }
+                    Some(_) => {
+                        return Err(self
+                            .peek()
+                            .expect("signum inspectum adest")
+                            .error("'et' aut 'accipit' post parametro exspectatur"));
+                    }
+                    None => {
+                        return Err(LanguageError::new(
+                            name_token.line,
+                            "'accipit' post parametrorum indice exspectatur",
+                        ));
+                    }
+                }
+            }
+            Some(parameters)
+        };
+
+        let expected_return_type =
+            if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Et)) {
+                self.advance();
+                Some(self.parse_return_type(&name, name_token.line)?)
+            } else if matches!(
+                self.peek().map(|token| &token.kind),
+                Some(
+                    TokenKind::Numerum
+                        | TokenKind::Textum
+                        | TokenKind::Veritatem
+                        | TokenKind::Nihil
+                )
+            ) {
+                Some(self.parse_return_type(&name, name_token.line)?)
+            } else {
+                None
+            };
+
+        self.context.function_depth += 1;
+        let body_result = self.parse_indented_block();
+        self.context.function_depth -= 1;
+        let body = body_result?;
+        if body.is_empty() {
+            return Err(LanguageError::new(
+                name_token.line,
+                format!("Functio {name} corpus non vacuum requirit"),
+            ));
+        }
+
+        Ok(Statement::FunctionDefinition {
+            name,
+            parameters,
+            expected_return_type,
+            body,
+            line: name_token.line,
+        })
+    }
+
+    fn parse_optional_parameter_type(&mut self) -> Option<DataType> {
+        let data_type = match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Numerus) => DataType::Numerus,
+            Some(TokenKind::Textus) => DataType::Textus,
+            Some(TokenKind::Veritas) => DataType::Veritas,
+            _ => return None,
+        };
+        self.advance();
+        Some(data_type)
+    }
+
+    fn parse_return_type(&mut self, name: &str, line: usize) -> Result<DataType, LanguageError> {
+        let token = self
+            .advance_option()
+            .ok_or_else(|| LanguageError::new(line, "Genus reditus exspectatur"))?;
+        let data_type = match token.kind {
+            TokenKind::Numerum => DataType::Numerus,
+            TokenKind::Textum => DataType::Textus,
+            TokenKind::Veritatem => DataType::Veritas,
+            TokenKind::Nihil => DataType::Nihil,
+            _ => return Err(token.error("Genus reditus ante 'reddit' exspectatur")),
+        };
+        match self.advance_option() {
+            Some(Token {
+                kind: TokenKind::Reddit,
+                ..
+            }) => Ok(data_type),
+            Some(token) => Err(token.error(format!(
+                "Functio {name} verbum 'reddit' post genere reditus exspectat"
+            ))),
+            None => Err(LanguageError::new(
+                line,
+                format!("Functio {name} verbum 'reddit' exspectat"),
+            )),
+        }
+    }
+
+    fn parse_return(&mut self) -> Result<Statement, LanguageError> {
+        let token = self.advance();
+        if self.context.function_depth == 0 {
+            return Err(token.error("redde extra functionem adhiberi non potest"));
+        }
+        let expression = self.parse_expression(token.line, "redde")?;
+        Ok(Statement::Return {
+            expression,
+            line: token.line,
+        })
+    }
+
+    fn parse_expression_statement(&mut self) -> Result<Statement, LanguageError> {
+        let line = self.peek().map_or(1, |token| token.line);
+        let expression = self.parse_expression(line, "functionem")?;
+        if self
+            .peek()
+            .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
+        {
+            return Err(self
+                .peek()
+                .expect("signum inspectum adest")
+                .error("Finis expressionis aut linea nova exspectatur"));
+        }
+        Ok(Statement::Expression { expression, line })
     }
 
     fn parse_collecting_repeat(&mut self, line: usize) -> Result<Initializer, LanguageError> {
@@ -961,6 +1177,72 @@ impl Parser {
         })
     }
 
+    fn lowercase_name_precedes_data_declaration(&self) -> bool {
+        let Some(name) = self.peek() else {
+            return false;
+        };
+        self.tokens.get(self.position + 1).is_some_and(|token| {
+            token.line == name.line
+                && matches!(
+                    token.kind,
+                    TokenKind::Sit | TokenKind::Sint | TokenKind::Fit | TokenKind::Fiunt
+                )
+        })
+    }
+
+    fn function_starts_definition(&self) -> bool {
+        let mut position = self.position;
+        while let Some(token) = self.tokens.get(position) {
+            if token.kind == TokenKind::Newline {
+                return matches!(
+                    self.tokens.get(position + 1).map(|token| &token.kind),
+                    Some(TokenKind::Indent)
+                );
+            }
+            position += 1;
+        }
+        false
+    }
+
+    fn expression_starts_here(&self) -> bool {
+        self.peek()
+            .is_some_and(|token| Self::token_starts_expression(&token.kind))
+    }
+
+    fn token_starts_expression(kind: &TokenKind) -> bool {
+        matches!(
+            kind,
+            TokenKind::Identifier(_)
+                | TokenKind::FunctionIdentifier(_)
+                | TokenKind::Pars
+                | TokenKind::Index
+                | TokenKind::Number(_)
+                | TokenKind::String(_)
+                | TokenKind::Verum
+                | TokenKind::Falsum
+                | TokenKind::Nihil
+                | TokenKind::Non
+                | TokenKind::Minus
+                | TokenKind::LeftParen
+        )
+    }
+
+    fn token_starts_call_argument(kind: &TokenKind) -> bool {
+        matches!(
+            kind,
+            TokenKind::Identifier(_)
+                | TokenKind::FunctionIdentifier(_)
+                | TokenKind::Pars
+                | TokenKind::Index
+                | TokenKind::Number(_)
+                | TokenKind::String(_)
+                | TokenKind::Verum
+                | TokenKind::Falsum
+                | TokenKind::Nihil
+                | TokenKind::LeftParen
+        )
+    }
+
     fn parse_collection_declaration(
         &mut self,
         name: String,
@@ -1001,7 +1283,12 @@ impl Parser {
                 kind: TokenKind::Ad,
                 ..
             }) => Ok(()),
-            Some(token) => Err(token.error("Verbum 'ad' post termino initiali exspectatur")),
+            Some(token) => {
+                if let TokenKind::FunctionIdentifier(word) = &token.kind {
+                    return Err(token.error(format!("Verbum reservatum ignotum: {word}")));
+                }
+                Err(token.error("Verbum 'ad' post termino initiali exspectatur"))
+            }
             None => Err(LanguageError::new(
                 line,
                 "Verbum 'ad' post termino initiali exspectatur",
