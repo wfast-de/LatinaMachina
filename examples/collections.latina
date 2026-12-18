@@ -2,37 +2,37 @@ Numbers sint 10 20 30
 Names sint "Marcus" "Julia" "Anna"
 Empty sint
 
-scribe "=== Number collection ==="
+dic "=== Number collection ==="
 repete per Numbers
-    scribe Index
-    scribe Pars
+    dic Index
+    dic Pars
 
-scribe "=== Text collection ==="
+dic "=== Text collection ==="
 repete per Names
-    scribe Pars
+    dic Pars
 
-scribe "=== Empty collection ==="
+dic "=== Empty collection ==="
 repete per Empty
-    scribe "This line is never printed"
+    dic "This line is never printed"
 
-scribe "=== Build a collection with adde ==="
+dic "=== Build a collection with adde ==="
 Selected sint
 repete per Numbers
     si Pars >= 20
         adde Pars ad Selected
 repete per Selected
-    scribe Pars
+    dic Pars
 si 20 in Selected
-    scribe "Selected contains 20"
+    dic "Selected contains 20"
 
-scribe "=== Nested collections ==="
+dic "=== Nested collections ==="
 repete per Numbers
     repete per Names
-        scribe Index prior
-        scribe Pars prior
-        scribe Index
-        scribe Pars
+        dic Index prior
+        dic Pars prior
+        dic Index
+        dic Pars
 
-scribe "=== Inclusive number range ==="
+dic "=== Inclusive number range ==="
 repete ab 0 ad 3
-    scribe Pars
+    dic Pars

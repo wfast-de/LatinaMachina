@@ -1,17 +1,17 @@
 Regions sint "North" "South"
 Years sint 2025 2026
 
-scribe "=== Relative nested loop access ==="
+dic "=== Relative nested loop access ==="
 repete per Regions
-    scribe "Current region:"
-    scribe Pars
+    dic "Current region:"
+    dic Pars
 
     repete per Years
-        scribe "Current year and prior region:"
-        scribe Pars
-        scribe Pars prior
+        dic "Current year and prior region:"
+        dic Pars
+        dic Pars prior
 
         repete ab 1 ad 2
-            scribe "Current counter and prior year:"
-            scribe Pars
-            scribe Pars prior
+            dic "Current counter and prior year:"
+            dic Pars
+            dic Pars prior

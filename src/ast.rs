@@ -5,6 +5,7 @@ pub enum DataType {
     Veritas,
     Nihil,
     Collectio,
+    Functio,
 }
 
 impl DataType {
@@ -15,6 +16,7 @@ impl DataType {
             Self::Veritas => "veritas",
             Self::Nihil => "nihil",
             Self::Collectio => "collectio",
+            Self::Functio => "functio",
         }
     }
 }
@@ -26,6 +28,7 @@ pub enum Value {
     Veritas(bool),
     Nihil,
     Collection(Vec<Value>),
+    Function(String),
 }
 
 impl Value {
@@ -36,6 +39,7 @@ impl Value {
             Self::Veritas(_) => DataType::Veritas,
             Self::Nihil => DataType::Nihil,
             Self::Collection(_) => DataType::Collectio,
+            Self::Function(_) => DataType::Functio,
         }
     }
 }
@@ -94,11 +98,18 @@ pub enum Expression {
         branches: Vec<ConditionalExpressionBranch>,
         otherwise: Option<Box<Expression>>,
     },
-    Call {
-        function: String,
-        arguments: Vec<Expression>,
+    FunctionReference(String),
+    Invocation {
+        callee: Box<Expression>,
+        arguments: Vec<InvocationArgument>,
         line: usize,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvocationArgument {
+    pub expression: Expression,
+    pub invoke: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -162,8 +173,8 @@ pub enum Initializer {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
-    Scribe {
-        expression: Expression,
+    Dic {
+        expressions: Vec<Expression>,
         line: usize,
     },
     Repeat {

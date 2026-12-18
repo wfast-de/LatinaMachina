@@ -1,16 +1,16 @@
 Aetas sit 20
 
 Status sit si Aetas >= 18 "adultus" alioquin "minor"
-scribe Status
+dic Status
 
 Aetas fit 10
 Status fit si Aetas >= 18 "adultus"
-scribe Status
+dic Status
 
 Datum sit 40
 Datum fit "dynamic text"
-scribe Datum
+dic Datum
 
 Nomen textus sit nihil
 Nomen fit "Marcus"
-scribe Nomen
+dic Nomen

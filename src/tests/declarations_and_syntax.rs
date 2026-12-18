@@ -122,11 +122,11 @@ fn explizite_typangaben_pruefen_den_zugewiesenen_wert() {
 #[test]
 fn nihil_cum_genere_explicito_licet_et_genus_servatur() {
     let source = r#"Nomen textus sit nihil
-scribe Nomen
+dic Nomen
 Nomen fit "Marcus"
-scribe Nomen
+dic Nomen
 Nomen fit nihil
-scribe Nomen"#;
+dic Nomen"#;
 
     assert_eq!(run(source).unwrap(), "nihil\nMarcus\nnihil\n");
 }
@@ -198,15 +198,15 @@ fn integer_und_littera_sind_keine_datentypen() {
 
 #[test]
 fn block_ohne_indentation_wird_gemeldet() {
-    let error = run("repete 2\nscribe \"Salve\"").unwrap_err();
+    let error = run("repete 2\ndic \"Salve\"").unwrap_err();
     assert!(error.message.contains("indent"));
 }
 
 #[test]
 fn ungueltiger_string_wird_gemeldet() {
-    let error = run("scribe \"Salve").unwrap_err();
+    let error = run("dic \"Salve").unwrap_err();
     assert!(error.message.contains("Textus"));
-    assert_eq!((error.line, error.column), (1, 8));
+    assert_eq!((error.line, error.column), (1, 5));
 }
 
 #[test]
@@ -222,8 +222,8 @@ fn syntaxfehler_werden_auf_latein_gemeldet() {
 fn commentaria_post_signum_canceli_ad_lineae_finem_ignorantur() {
     let source = r##"Aetas sit 40 # commentarium post declarationem
 # tota haec linea ignoratur
-scribe Aetas
-scribe "# non est commentarium in textu""##;
+dic Aetas
+dic "# non est commentarium in textu""##;
 
     assert_eq!(
         run(source).unwrap(),
@@ -233,13 +233,13 @@ scribe "# non est commentarium in textu""##;
 
 #[test]
 fn signum_canceli_solum_commentarium_indentatum_aperit() {
-    let source = r#"scribe "ante"
+    let source = r#"dic "ante"
 #
     Haec verba syntaxim LatinaMachinae sequi non debent.
 
     # Etiam commentaria et tabulatio interiora licent.
         Quidquid altius indentatum est ignoratur.
-scribe "post""#;
+dic "post""#;
 
     assert_eq!(run(source).unwrap(), "ante\npost\n");
 }
@@ -249,9 +249,9 @@ fn commentarium_multilineum_in_bloquo_exteriorem_indentationem_servat() {
     let source = r#"si verum
     #
         Hoc commentarium intra condicionem est.
-    scribe "recte"
+    dic "recte"
 
-scribe "finis""#;
+dic "finis""#;
 
     assert_eq!(run(source).unwrap(), "recte\nfinis\n");
 }

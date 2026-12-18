@@ -3,9 +3,9 @@ Nomen sit "Marcus"
 Activus sit verum
 
 repete 3
-    scribe "Salve"
+    dic "Salve"
 
     repete 2
-        scribe "Mundus"
+        dic "Mundus"
 
-scribe "Finis"
+dic "Finis"

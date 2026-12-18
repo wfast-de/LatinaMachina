@@ -4,7 +4,7 @@ use crate::run;
 fn comparationes_requirunt_numeros() {
     let source = r#"Nomen sit "Marcus"
 si Nomen > 1
-    scribe "Numquam"
+    dic "Numquam"
 "#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("Comparatio"));
@@ -35,9 +35,9 @@ fn omnes_operatores_comparationis_operantur() {
     for (comparison, expected) in cases {
         let source = format!(
             r#"si {comparison}
-    scribe "verum"
+    dic "verum"
 alioquin
-    scribe "falsum"
+    dic "falsum"
 "#
         );
         let expected_output = if expected { "verum\n" } else { "falsum\n" };
@@ -47,22 +47,22 @@ alioquin
 
 #[test]
 fn omnes_operatores_arithmetici_operantur() {
-    let source = r#"scribe 1 + 2
-scribe 7 - 2
-scribe 3 * 4
-scribe 8 / 2
-scribe 5 / 2
-scribe 1e-3 + 0.001"#;
+    let source = r#"dic 1 + 2
+dic 7 - 2
+dic 3 * 4
+dic 8 / 2
+dic 5 / 2
+dic 1e-3 + 0.001"#;
 
     assert_eq!(run(source).unwrap(), "3\n5\n12\n4\n2.5\n0.002\n");
 }
 
 #[test]
 fn prioritas_parentheses_et_associativitas_arithmeticae_operantur() {
-    let source = r#"scribe 1+2*3
-scribe (1+2)*3
-scribe 10-3-2
-scribe 20/5/2"#;
+    let source = r#"dic 1+2*3
+dic (1+2)*3
+dic 10-3-2
+dic 20/5/2"#;
 
     assert_eq!(run(source).unwrap(), "7\n9\n5\n2\n");
 }
@@ -70,9 +70,9 @@ scribe 20/5/2"#;
 #[test]
 fn signum_negativum_operatur() {
     let source = r#"Numerus sit -5
-scribe Numerus
-scribe --5
-scribe -(2 + 3)"#;
+dic Numerus
+dic --5
+dic -(2 + 3)"#;
 
     assert_eq!(run(source).unwrap(), "-5\n5\n-5\n");
 }
@@ -80,12 +80,12 @@ scribe -(2 + 3)"#;
 #[test]
 fn expressiones_arithmeticae_in_sit_et_fit_operantur() {
     let source = r#"Resultatum numerus sit 2 + 3 * 4
-scribe Resultatum
+dic Resultatum
 Resultatum fit (Resultatum - 2) / 3
-scribe Resultatum
+dic Resultatum
 
 Recte veritas sit Resultatum aequalis 4
-scribe Recte"#;
+dic Recte"#;
 
     assert_eq!(run(source).unwrap(), "14\n4\nverum\n");
 }
@@ -96,11 +96,11 @@ fn expressiones_arithmeticae_in_condicionibus_et_intervallis_operantur() {
 Finis sit 5
 
 si 2 + 3 * 4 aequalis 14
-    scribe "prioritas"
+    dic "prioritas"
 
 
 repete ab Initium + 1 ad Finis - 1
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "prioritas\n2\n3\n4\n");
@@ -112,7 +112,7 @@ fn expressiones_arithmeticae_in_collectionibus_et_adde_operantur() {
 adde 20 / 2 + 1 ad Numeri
 
 repete per Numeri
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "2\n10\n11\n");
@@ -120,26 +120,26 @@ repete per Numeri
 
 #[test]
 fn errores_arithmetici_clare_nuntiantur() {
-    let division = run("scribe 1 / 0").unwrap_err();
+    let division = run("dic 1 / 0").unwrap_err();
     assert!(division.message.contains("Divisio"));
     assert!(division.message.contains("zerum"));
 
-    let wrong_type = run("scribe \"X\" + 1").unwrap_err();
+    let wrong_type = run("dic \"X\" + 1").unwrap_err();
     assert!(wrong_type.message.contains("Operatio arithmetica"));
     assert!(wrong_type.message.contains("textus"));
     assert!(wrong_type.message.contains("numerus"));
 
-    let wrong_negation = run("scribe -\"X\"").unwrap_err();
+    let wrong_negation = run("dic -\"X\"").unwrap_err();
     assert!(wrong_negation.message.contains("'-'"));
     assert!(wrong_negation.message.contains("textus"));
 
-    let overflow = run("scribe 1e308 * 1e308").unwrap_err();
+    let overflow = run("dic 1e308 * 1e308").unwrap_err();
     assert!(overflow.message.contains("finitus"));
 }
 
 #[test]
 fn parenthesis_claudens_requiritur() {
-    let error = run("scribe (1 + 2").unwrap_err();
+    let error = run("dic (1 + 2").unwrap_err();
     assert!(error.message.contains("Parenthesis"));
     assert!(error.message.contains("')'"));
 }
@@ -167,9 +167,9 @@ fn omnes_operatores_logici_operantur() {
     for (condition, expected) in cases {
         let source = format!(
             r#"si {condition}
-    scribe "verum"
+    dic "verum"
 alioquin
-    scribe "falsum"
+    dic "falsum"
 "#
         );
         let expected_output = if expected { "verum\n" } else { "falsum\n" };
@@ -186,16 +186,16 @@ Moderator sit verum
 Gesperrt sit falsum
 
 si Aetas >= 18 et Activus
-    scribe "et"
+    dic "et"
 
 si Administrator vel Moderator
-    scribe "vel"
+    dic "vel"
 
 si Administrator aut Moderator
-    scribe "aut"
+    dic "aut"
 
 si non Gesperrt
-    scribe "non"
+    dic "non"
 "#;
 
     assert_eq!(run(source).unwrap(), "et\nvel\naut\nnon\n");
@@ -204,13 +204,13 @@ si non Gesperrt
 #[test]
 fn prioritas_operatorum_logicorum_definita_est() {
     let source = r#"si verum aut verum et falsum
-    scribe "et ante aut"
+    dic "et ante aut"
 
 si falsum aut verum vel verum aut verum
-    scribe "aut ante vel"
+    dic "aut ante vel"
 
 si non falsum et verum
-    scribe "non ante et"
+    dic "non ante et"
 "#;
 
     assert_eq!(
@@ -222,15 +222,15 @@ si non falsum et verum
 #[test]
 fn et_et_vel_partem_dextram_breviter_circumeunt() {
     let source = r#"si falsum et Ignota
-    scribe "Numquam"
+    dic "Numquam"
 
 si verum vel Ignota
-    scribe "breviter"
+    dic "breviter"
 "#;
 
     assert_eq!(run(source).unwrap(), "breviter\n");
 
-    let error = run("si verum aut Ignota\n    scribe \"X\"").unwrap_err();
+    let error = run("si verum aut Ignota\n    dic \"X\"").unwrap_err();
     assert!(error.message.contains("Ignota"));
     assert!(error.message.contains("non declarata"));
 }
@@ -243,7 +243,7 @@ fn operatores_logici_veritatem_requirunt() {
         ("verum aut 1", "aut", "numerus"),
         ("non 1", "non", "numerus"),
     ] {
-        let source = format!("si {condition}\n    scribe \"X\"");
+        let source = format!("si {condition}\n    dic \"X\"");
         let error = run(&source).unwrap_err();
         assert!(error.message.contains("Operatio logica"), "{condition}");
         assert!(error.message.contains(operator), "{condition}");
@@ -259,16 +259,16 @@ Activus sit verum
 Vacuum sit nihil
 
 si Nomen aequalis "Marcus"
-    scribe "textus"
+    dic "textus"
 
 si Activus aequalis verum
-    scribe "veritas"
+    dic "veritas"
 
 si Vacuum aequalis nihil
-    scribe "nihil"
+    dic "nihil"
 
 si Nomen inaequalis "Julia"
-    scribe "inaequalis"
+    dic "inaequalis"
 "#;
 
     assert_eq!(run(source).unwrap(), "textus\nveritas\nnihil\ninaequalis\n");
@@ -277,7 +277,7 @@ si Nomen inaequalis "Julia"
 #[test]
 fn aequalis_genera_diversa_reicit() {
     let error = run(r#"si 1 aequalis "1"
-    scribe "Numquam"
+    dic "Numquam"
 "#)
     .unwrap_err();
     assert!(error.message.contains("genera eadem"));
@@ -288,10 +288,10 @@ fn aequalis_genera_diversa_reicit() {
 #[test]
 fn signa_aequalitatis_et_inaequalitatis_permittuntur() {
     let source = r#"si 1 == 1
-    scribe "aequalis"
+    dic "aequalis"
 
 si 1 != 2
-    scribe "inaequalis"
+    dic "inaequalis"
 "#;
 
     assert_eq!(run(source).unwrap(), "aequalis\ninaequalis\n");
@@ -299,42 +299,42 @@ si 1 != 2
 
 #[test]
 fn syntax_conditionalis_invalida_reicitur() {
-    let sin_extra = run("sin verum\n    scribe \"X\"").unwrap_err();
+    let sin_extra = run("sin verum\n    dic \"X\"").unwrap_err();
     assert!(sin_extra.message.contains("sin"));
 
-    let alioquin_extra = run("alioquin\n    scribe \"X\"").unwrap_err();
+    let alioquin_extra = run("alioquin\n    dic \"X\"").unwrap_err();
     assert!(alioquin_extra.message.contains("alioquin"));
 
     let repeated_alioquin = run(r#"si falsum
-    scribe "A"
+    dic "A"
 alioquin
-    scribe "B"
+    dic "B"
 alioquin
-    scribe "C"
+    dic "C"
 "#)
     .unwrap_err();
     assert!(repeated_alioquin.message.contains("alioquin"));
 
     let sin_after_alioquin = run(r#"si falsum
-    scribe "A"
+    dic "A"
 alioquin
-    scribe "B"
+    dic "B"
 sin verum
-    scribe "C"
+    dic "C"
 "#)
     .unwrap_err();
     assert!(sin_after_alioquin.message.contains("sin"));
 
-    let missing_indentation = run("si verum\nscribe \"X\"").unwrap_err();
+    let missing_indentation = run("si verum\ndic \"X\"").unwrap_err();
     assert!(missing_indentation.message.contains("indent"));
 }
 
 #[test]
 fn alias_est_nomen_functionis_non_alternativa_ad_alioquin() {
     let output = run(r#"si falsum
-    scribe "A"
+    dic "A"
 alias
-    scribe "B"
+    dic "B"
 
 alias
 "#)

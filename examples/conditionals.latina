@@ -4,52 +4,52 @@ Active veritas sit verum
 Score sit 87.5
 NoValue sit nihil
 
-scribe "=== Simple condition ==="
+dic "=== Simple condition ==="
 si Age >= 18
-    scribe "Adult"
+    dic "Adult"
 alioquin
-    scribe "Not yet an adult"
+    dic "Not yet an adult"
 
-scribe "=== Multiple branches ==="
+dic "=== Multiple branches ==="
 si Score >= 90
-    scribe "Excellent"
+    dic "Excellent"
 sin Score >= 75
-    scribe "Good"
+    dic "Good"
 sin Score >= 50
-    scribe "Passed"
+    dic "Passed"
 alioquin
-    scribe "Failed"
+    dic "Failed"
 
-scribe "=== Nested conditions ==="
+dic "=== Nested conditions ==="
 si Age >= 16
     si Active
-        scribe "Eligible and active"
+        dic "Eligible and active"
     alioquin
-        scribe "Eligible but inactive"
+        dic "Eligible but inactive"
 alioquin
-    scribe "Not eligible"
+    dic "Not eligible"
 
-scribe "=== Comparison operators ==="
+dic "=== Comparison operators ==="
 si Score > 80
-    scribe "Score > 80"
+    dic "Score > 80"
 si Age >= 16
-    scribe "Age >= 16"
+    dic "Age >= 16"
 si Age < 18
-    scribe "Age < 18"
+    dic "Age < 18"
 si Score <= 100
-    scribe "Score <= 100"
+    dic "Score <= 100"
 si Name inaequalis "Julia"
-    scribe "Name inaequalis Julia"
+    dic "Name inaequalis Julia"
 si Name aequalis "Marcus"
-    scribe "Name aequalis Marcus"
+    dic "Name aequalis Marcus"
 si Active aequalis verum
-    scribe "Active aequalis verum"
+    dic "Active aequalis verum"
 si NoValue aequalis nihil
-    scribe "NoValue aequalis nihil"
+    dic "NoValue aequalis nihil"
 
-scribe "=== Stored data ==="
-scribe Age
-scribe Name
-scribe Active
-scribe Score
-scribe NoValue
+dic "=== Stored data ==="
+dic Age
+dic Name
+dic Active
+dic Score
+dic NoValue

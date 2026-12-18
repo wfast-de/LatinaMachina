@@ -5,16 +5,16 @@ Moderator sit verum
 Gesperrt sit falsum
 
 si Adultus et Activus
-    scribe "Adult and active"
+    dic "Adult and active"
 
 si Administrator vel Moderator
-    scribe "At least one role is active"
+    dic "At least one role is active"
 
 si Administrator aut Moderator
-    scribe "Exactly one role is active"
+    dic "Exactly one role is active"
 
 si non Gesperrt
-    scribe "Account is not blocked"
+    dic "Account is not blocked"
 
 si Adultus et Activus vel Administrator
-    scribe "et is evaluated before vel"
+    dic "et is evaluated before vel"

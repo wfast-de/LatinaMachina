@@ -129,8 +129,21 @@ impl Interpreter {
     fn execute(&mut self, statements: &[Statement]) -> Result<LoopControl, LanguageError> {
         for statement in statements {
             match statement {
-                Statement::Scribe { expression, line } => {
-                    let value = evaluate_expression(expression, self, *line)?;
+                Statement::Dic { expressions, line } => {
+                    let mut values = Vec::with_capacity(expressions.len());
+                    for expression in expressions {
+                        values.push(evaluate_expression(expression, self, *line)?);
+                    }
+                    if values.len() != 1 {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "dic unum argumentum exspectat, sed {} accepit",
+                                values.len()
+                            ),
+                        ));
+                    }
+                    let value = values.pop().expect("unus valor probatus est");
                     append_value(&mut self.output, &value, *line)?;
                     self.output.push('\n');
                 }
@@ -729,17 +742,96 @@ fn evaluate_expression(
                 None => Ok(Value::Nihil),
             }
         }
-        Expression::Call {
-            function,
+        Expression::FunctionReference(function) => {
+            if interpreter.functions.contains_key(function) {
+                Ok(Value::Function(function.clone()))
+            } else {
+                Err(LanguageError::new(
+                    line,
+                    format!("Functio {function} non definita est"),
+                ))
+            }
+        }
+        Expression::Invocation {
+            callee,
             arguments,
             line,
-        } => call_function(function, arguments, *line, interpreter),
+        } => {
+            let callee = evaluate_expression(callee, interpreter, *line)?;
+            let arguments = evaluate_invocation_arguments(arguments, *line, interpreter)?;
+            call_function_value(callee, arguments, *line, interpreter)
+        }
     }
 }
 
-fn call_function(
+fn evaluate_invocation_arguments(
+    arguments: &[crate::InvocationArgument],
+    line: usize,
+    interpreter: &mut Interpreter,
+) -> Result<Vec<Value>, LanguageError> {
+    let mut values = Vec::with_capacity(arguments.len());
+    for argument in arguments {
+        values.push((
+            evaluate_expression(&argument.expression, interpreter, line)?,
+            argument.invoke,
+        ));
+    }
+
+    while let Some(position) = values.iter().rposition(|(_, invoke)| *invoke) {
+        let Value::Function(name) = &values[position].0 else {
+            return Err(LanguageError::new(
+                line,
+                format!(
+                    "'cum' functionem requirit, sed genus '{}' inventum est",
+                    values[position].0.data_type().name()
+                ),
+            ));
+        };
+        let name = name.clone();
+        let arity = interpreter
+            .functions
+            .get(&name)
+            .map(|function| function.parameters.len())
+            .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est")))?;
+        let available = values.len().saturating_sub(position + 1);
+        if available < arity {
+            return Err(LanguageError::new(
+                line,
+                format!("Functio {name} {arity} parametros exspectat, sed {available} accepit"),
+            ));
+        }
+        let nested_arguments: Vec<Value> = values
+            .drain(position + 1..position + 1 + arity)
+            .map(|(value, _)| value)
+            .collect();
+        let result = call_named_function(&name, nested_arguments, line, interpreter)?;
+        values[position] = (result, false);
+    }
+
+    Ok(values.into_iter().map(|(value, _)| value).collect())
+}
+
+fn call_function_value(
+    callee: Value,
+    arguments: Vec<Value>,
+    line: usize,
+    interpreter: &mut Interpreter,
+) -> Result<Value, LanguageError> {
+    let Value::Function(name) = callee else {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Invocatio functionem requirit, sed genus '{}' inventum est",
+                callee.data_type().name()
+            ),
+        ));
+    };
+    call_named_function(&name, arguments, line, interpreter)
+}
+
+fn call_named_function(
     name: &str,
-    arguments: &[Expression],
+    values: Vec<Value>,
     line: usize,
     interpreter: &mut Interpreter,
 ) -> Result<Value, LanguageError> {
@@ -749,20 +841,15 @@ fn call_function(
         .cloned()
         .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est")))?;
 
-    if arguments.len() != function.parameters.len() {
+    if values.len() != function.parameters.len() {
         return Err(LanguageError::new(
             line,
             format!(
                 "Functio {name} {} parametros exspectat, sed {} accepit",
                 function.parameters.len(),
-                arguments.len()
+                values.len()
             ),
         ));
-    }
-
-    let mut values = Vec::with_capacity(arguments.len());
-    for argument in arguments {
-        values.push(evaluate_expression(argument, interpreter, line)?);
     }
 
     for (parameter, value) in function.parameters.iter().zip(&values) {
@@ -911,7 +998,8 @@ fn expression_result_types(
             }
             types
         }
-        Expression::Call { .. } => Vec::new(),
+        Expression::FunctionReference(_) => vec![DataType::Functio],
+        Expression::Invocation { .. } => Vec::new(),
     };
     Ok(types)
 }
@@ -1043,6 +1131,7 @@ fn values_equal(
         (Value::Textus(left), Value::Textus(right)) => Ok(left == right),
         (Value::Veritas(left), Value::Veritas(right)) => Ok(left == right),
         (Value::Nihil, Value::Nihil) => Ok(true),
+        (Value::Function(left), Value::Function(right)) => Ok(left == right),
         (Value::Collection(_), Value::Collection(_)) => Err(LanguageError::new(
             line,
             "Comparatio collectionum nondum permittitur",
@@ -1092,6 +1181,7 @@ fn primitive_values_equal(left: &Value, right: &Value) -> bool {
         (Value::Textus(left), Value::Textus(right)) => left == right,
         (Value::Veritas(left), Value::Veritas(right)) => left == right,
         (Value::Nihil, Value::Nihil) => true,
+        (Value::Function(left), Value::Function(right)) => left == right,
         _ => false,
     }
 }
@@ -1140,7 +1230,7 @@ fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
                 }
             }
             Statement::FunctionDefinition { .. }
-            | Statement::Scribe { .. }
+            | Statement::Dic { .. }
             | Statement::Add { .. }
             | Statement::Praeteri(_)
             | Statement::Exi(_)
@@ -1154,9 +1244,12 @@ fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
 fn collect_statement_references(statements: &[Statement], references: &mut Vec<String>) {
     for statement in statements {
         match statement {
-            Statement::Scribe { expression, .. }
-            | Statement::Return { expression, .. }
-            | Statement::Expression { expression, .. } => {
+            Statement::Dic { expressions, .. } => {
+                for expression in expressions {
+                    collect_expression_references(expression, references);
+                }
+            }
+            Statement::Return { expression, .. } | Statement::Expression { expression, .. } => {
                 collect_expression_references(expression, references);
             }
             Statement::Repeat { source, body, .. } => {
@@ -1250,12 +1343,18 @@ fn collect_expression_references(expression: &Expression, references: &mut Vec<S
                 collect_expression_references(otherwise, references);
             }
         }
-        Expression::Call { arguments, .. } => {
+        Expression::Invocation {
+            callee, arguments, ..
+        } => {
+            collect_expression_references(callee, references);
             for argument in arguments {
-                collect_expression_references(argument, references);
+                collect_expression_references(&argument.expression, references);
             }
         }
-        Expression::Literal(_) | Expression::Pars(_) | Expression::Index(_) => {}
+        Expression::Literal(_)
+        | Expression::FunctionReference(_)
+        | Expression::Pars(_)
+        | Expression::Index(_) => {}
     }
 }
 
@@ -1281,7 +1380,13 @@ fn append_value(output: &mut String, value: &Value, line: usize) -> Result<(), L
         Value::Collection(_) => {
             return Err(LanguageError::new(
                 line,
-                "scribe collectionem directe scribere non potest",
+                "'dic' collectionem directe ostendere non potest",
+            ));
+        }
+        Value::Function(_) => {
+            return Err(LanguageError::new(
+                line,
+                "'dic' functionem directe ostendere non potest",
             ));
         }
     }

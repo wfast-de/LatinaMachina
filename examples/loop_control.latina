@@ -1,6 +1,6 @@
 Numbers sint 1 2 3 4 5 6
 
-scribe "=== Range with praeteri and exi ==="
+dic "=== Range with praeteri and exi ==="
 repete ab 0 ad 10
     si Pars aequalis 5
         praeteri
@@ -8,9 +8,9 @@ repete ab 0 ad 10
     si Pars aequalis 8
         exi
 
-    scribe Pars
+    dic Pars
 
-scribe "=== Collection with praeteri and exi ==="
+dic "=== Collection with praeteri and exi ==="
 repete per Numbers
     si Pars aequalis 2
         praeteri
@@ -18,15 +18,15 @@ repete per Numbers
     si Pars aequalis 5
         exi
 
-    scribe Pars
+    dic Pars
 
-scribe "=== exi affects only the innermost loop ==="
+dic "=== exi affects only the innermost loop ==="
 repete ab 1 ad 2
     repete ab 1 ad 3
         si Pars aequalis 2
             exi
 
-        scribe Pars prior
-        scribe Pars
+        dic Pars prior
+        dic Pars
 
-    scribe "Outer loop continues"
+    dic "Outer loop continues"

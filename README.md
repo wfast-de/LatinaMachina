@@ -10,10 +10,10 @@ executed directly; they are not currently compiled into native executables.
 
 The language currently supports:
 
-- output with `scribe`;
+- output with `dic`;
 - dynamic and explicitly typed data declarations with `sit`;
 - reassignment with `fit`, including conditional values;
-- `numerus`, `textus`, `veritas`, `nihil`, and collections;
+- `numerus`, `textus`, `veritas`, `functio`, `nihil`, and collections;
 - conditional branches with `si`, `sin`, and `alioquin`;
 - arithmetic expressions with `+`, `-`, `*`, `/`, unary `-`, and parentheses;
 - comparisons and the logical operators `et`, `vel`, `aut`, and `non`;
@@ -22,7 +22,7 @@ The language currently supports:
 - nested blocks and access to current and prior loop values;
 - collection construction and mutation with `sint`, `fiunt`, and `adde`;
 - loop control with `praeteri` and `exi`;
-- functions with inferred or explicit parameters, return types, and recursion.
+- first-class functions with inferred or explicit parameters, return types, and recursion.
 
 Keywords and function identifiers are lowercase; data identifiers and function
 parameters begin with an uppercase letter. Names are case-sensitive. Like
@@ -50,7 +50,7 @@ ignored until the indentation returns to the level of the `#`:
 #
     This entire indented section is ignored.
     Its contents do not need to be valid LatinaMachina syntax.
-scribe "Salve"
+dic "Salve"
 ```
 
 ## Example
@@ -61,12 +61,12 @@ Nomen sit "Marcus"
 Activus sit verum
 
 si Aetas >= 18 et Activus
-    scribe "Salve"
+    dic "Salve"
 alioquin
-    scribe "Accessus negatus"
+    dic "Accessus negatus"
 
 repete ab 1 ad 3
-    scribe Pars
+    dic Pars
 ```
 
 ## Data declarations
@@ -137,7 +137,7 @@ Aetas sit 40
 Aetas fit 41
 
 si Aetas aequalis 41
-    scribe "Recte"
+    dic "Recte"
 ```
 
 - `sit` introduces the initial state;
@@ -169,7 +169,7 @@ aliases. The grammatical system is:
 ```text
 Aetas sit 20
 Status sit si Aetas >= 18 "adultus" alioquin "minor"
-scribe Status
+dic Status
 ```
 
 The selected branch becomes the new value. `sin` is supported as usual. If
@@ -232,7 +232,7 @@ Initium sit 1
 Finis sit 10
 
 repete ab Initium + 1 ad Finis - 1
-    scribe Pars * 2
+    dic Pars * 2
 ```
 
 Division produces floating-point results. Division by zero and non-finite
@@ -294,18 +294,32 @@ Data identifiers used by the body but not declared locally or available in an
 outer scope become implicit parameters. Their order is the order of their first
 occurrence. The function above therefore expects `A` followed by `B`.
 
-Arguments follow the function name directly:
+Arguments follow the function name directly in a simple outer call:
 
 ```text
-scribe additio 20 22
+additio 20 22
 ```
 
-Ordinary parentheses group complex argument expressions; they are not required
-for the call itself:
+`cum` explicitly binds following arguments to a nested function. It is optional
+for the outer call but required when the nested grouping would otherwise be
+ambiguous:
 
 ```text
-scribe additio (A + 1) (B * 2)
+dic additio cum 20 22
+dic additio cum (A + 1) (B * 2)
 ```
+
+Without `cum`, all values belong to the outer function. Consequently,
+`dic additio 20 22` passes three arguments to `dic` and reports an arity
+error. This same rule allows an uncalled function to be passed naturally:
+
+```text
+applica additio 20
+```
+
+Here `additio` is the first argument of `applica`; it is not invoked. Multiple
+marked nested calls are reduced from the inside out according to their arity.
+Ordinary parentheses remain available for grouping complex expressions.
 
 Parameters and their types may instead be declared explicitly with `accipit`:
 
@@ -323,9 +337,9 @@ additio A numerus et B numerus accipit et numerum reddit
     A + B
 ```
 
-The supported return annotations are `numerum`, `textum`, `veritatem`, and
-`nihil`. Without `reddit`, the result type remains dynamic. `redde` returns a
-value before the end of the body:
+The supported return annotations are `numerum`, `textum`, `veritatem`,
+`functionem`, and `nihil`. Without `reddit`, the result type remains dynamic.
+`redde` returns a value before the end of the body:
 
 ```text
 absolutum numerum reddit
@@ -335,9 +349,31 @@ absolutum numerum reddit
     A
 ```
 
-A function with no implicit or explicit parameters is invoked by its name and
-is evaluated anew on every invocation. Functions may invoke themselves
-recursively. Passing functions themselves as data is not defined yet.
+A function with no implicit or explicit parameters is evaluated anew on every
+invocation. When nested, its invocation is written with a bare `cum`, such as
+`dic responsum cum`. Functions may invoke themselves recursively.
+
+Functions are ordinary values of type `functio`. They can be assigned to data,
+stored in collections, passed as parameters, returned with `redde`, and invoked
+through a data reference:
+
+```text
+incrementum X numerus accipit et numerum reddit
+    X + 1
+
+applica Operatio functio et X numerus accipit et numerum reddit
+    Operatio X
+
+Operatio functio sit incrementum
+Operationes sint incrementum
+
+dic Operatio cum 41
+dic applica cum incrementum 41
+```
+
+`functionem reddit` declares a function result. Returned named functions retain
+their identity; closures that capture a finished local function scope are not
+defined yet.
 
 ## Conditions and logical operators
 
@@ -352,13 +388,13 @@ Conditions may contain comparisons and four Latin logical operators:
 
 ```text
 si Aetas >= 18 et Activus
-    scribe "Adult and active"
+    dic "Adult and active"
 
 si Administrator vel Moderator
-    scribe "At least one role is active"
+    dic "At least one role is active"
 
 si non Gesperrt
-    scribe "Account is available"
+    dic "Account is available"
 ```
 
 Operator precedence from strongest to weakest is unary `non` and `-`, `*` and

@@ -4,7 +4,7 @@ Quadrata sint repete per Fontes
     Pars * Pars
 
 repete per Quadrata
-    scribe Pars
+    dic Pars
 
 Selecta sint repete per Fontes
     si Pars aequalis 2
@@ -14,12 +14,12 @@ Selecta sint repete per Fontes
     Pars
 
 repete per Selecta
-    scribe Pars
+    dic Pars
 
 Vacua sint repete 0
     1
-scribe Vacua
+dic Vacua
 
 adde 7 ad Vacua
 repete per Vacua
-    scribe Pars
+    dic Pars

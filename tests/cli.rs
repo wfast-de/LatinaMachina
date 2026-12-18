@@ -32,7 +32,7 @@ fn run_cli_file(path: &Path) -> std::process::Output {
 
 #[test]
 fn cli_executes_source_from_standard_input() {
-    let output = run_cli("Nomen sit \"Marcus\"\nscribe Nomen");
+    let output = run_cli("Nomen sit \"Marcus\"\ndic Nomen");
 
     assert!(output.status.success());
     assert_eq!(String::from_utf8_lossy(&output.stdout), "Marcus\n");
@@ -41,20 +41,20 @@ fn cli_executes_source_from_standard_input() {
 
 #[test]
 fn cli_marks_the_source_location_of_an_error() {
-    let output = run_cli("scribe \"Salve\"\nscribe \"Non terminatus");
+    let output = run_cli("dic \"Salve\"\ndic \"Non terminatus");
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert!(!output.status.success());
-    assert!(stderr.contains("Linea 2, columna 8"));
-    assert!(stderr.contains("2 | scribe \"Non terminatus"));
-    assert!(stderr.contains("|        ^^^^^^^^^^^^^^^"));
+    assert!(stderr.contains("Linea 2, columna 5"));
+    assert!(stderr.contains("2 | dic \"Non terminatus"));
+    assert!(stderr.contains("|     ^^^^^^^^^^^^^^^"));
 }
 
 #[test]
 fn cli_executes_a_source_file() {
     let path =
         std::env::temp_dir().join(format!("latinamachina-cli-{}.latina", std::process::id()));
-    fs::write(&path, "scribe \"Ex archivo\"").expect("temporary source file should be written");
+    fs::write(&path, "dic \"Ex archivo\"").expect("temporary source file should be written");
 
     let output = run_cli_file(&path);
     fs::remove_file(&path).expect("temporary source file should be removed");

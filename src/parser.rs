@@ -1,8 +1,8 @@
 use crate::{
     ArithmeticOperator, CollectExpression, ComparisonOperator, ConditionalBranch,
     ConditionalExpressionBranch, DataType, Expression, FunctionParameter, GrammaticalNumber,
-    Initializer, LanguageError, LogicalOperator, LoopReference, LoopTarget, RepeatSource,
-    Statement, Value,
+    Initializer, InvocationArgument, LanguageError, LogicalOperator, LoopReference, LoopTarget,
+    RepeatSource, Statement, Value,
     lexer::{Token, TokenKind},
 };
 
@@ -32,6 +32,7 @@ struct ParseContext {
     loops: Vec<LoopCapabilities>,
     expression: ExpressionContext,
     function_depth: usize,
+    suppress_implicit_invocation: bool,
 }
 
 struct LoopCapabilities {
@@ -66,7 +67,7 @@ impl Parser {
                         token.error("alioquin extra condicionem aut plus quam semel non licet")
                     );
                 }
-                TokenKind::Scribe => statements.push(self.parse_scribe()?),
+                TokenKind::Dic => statements.push(self.parse_dic()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
@@ -128,10 +129,19 @@ impl Parser {
         Ok(statements)
     }
 
-    fn parse_scribe(&mut self) -> Result<Statement, LanguageError> {
+    fn parse_dic(&mut self) -> Result<Statement, LanguageError> {
         let line = self.advance().line;
-        let expression = self.parse_expression(line, "scribe")?;
-        Ok(Statement::Scribe { expression, line })
+        let mut expressions = Vec::new();
+        while self
+            .peek()
+            .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
+        {
+            expressions.push(self.parse_expression_suppressing_invocation(line, "dic")?);
+        }
+        if expressions.is_empty() {
+            return Err(LanguageError::new(line, "dic unum argumentum exspectat"));
+        }
+        Ok(Statement::Dic { expressions, line })
     }
 
     fn parse_repeat(&mut self) -> Result<Statement, LanguageError> {
@@ -195,9 +205,9 @@ impl Parser {
         }
         if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Ab)) {
             self.advance();
-            let start = self.parse_expression(line, "ab")?;
+            let start = self.parse_expression_suppressing_invocation(line, "ab")?;
             self.expect_ad(line)?;
-            let end = self.parse_expression(line, "ad")?;
+            let end = self.parse_expression_suppressing_invocation(line, "ad")?;
             return Ok((RepeatSource::Range { start, end }, true, false));
         }
 
@@ -478,7 +488,7 @@ impl Parser {
     ) -> Result<Expression, LanguageError> {
         let previous = self.context.expression;
         self.context.expression = ExpressionContext::Assignment;
-        let result = self.parse_expression(keyword_line, keyword);
+        let result = self.parse_expression_suppressing_invocation(keyword_line, keyword);
         self.context.expression = previous;
         result
     }
@@ -488,7 +498,7 @@ impl Parser {
         keyword_line: usize,
         keyword: &str,
     ) -> Result<Expression, LanguageError> {
-        self.parse_expression(keyword_line, keyword)
+        self.parse_expression_suppressing_invocation(keyword_line, keyword)
     }
 
     fn parse_expression(
@@ -668,6 +678,77 @@ impl Parser {
                     self.parse_unary(keyword_line, "-")?,
                 )))
             }
+            _ => self.parse_application(keyword_line, keyword),
+        }
+    }
+
+    fn parse_application(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let callee = self.parse_primary(keyword_line, keyword)?;
+        let line = self.tokens[self.position.saturating_sub(1)].line;
+        let explicit = if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Cum)) {
+            self.advance();
+            true
+        } else {
+            false
+        };
+
+        if self.context.suppress_implicit_invocation && !explicit {
+            return Ok(callee);
+        }
+
+        let accepts_leading_unary_argument = matches!(callee, Expression::FunctionReference(_));
+        let mut arguments = Vec::new();
+        while self.peek().is_some_and(|next| {
+            next.line == line
+                && (Self::token_starts_call_argument(&next.kind)
+                    || (arguments.is_empty()
+                        && accepts_leading_unary_argument
+                        && matches!(next.kind, TokenKind::Minus | TokenKind::Non)))
+        }) {
+            let expression = self.parse_argument_unary(line, keyword)?;
+            let invoke = if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Cum)) {
+                self.advance();
+                true
+            } else {
+                false
+            };
+            arguments.push(InvocationArgument { expression, invoke });
+        }
+
+        let automatically_invoked = matches!(callee, Expression::FunctionReference(_));
+        if explicit || !arguments.is_empty() || automatically_invoked {
+            Ok(Expression::Invocation {
+                callee: Box::new(callee),
+                arguments,
+                line,
+            })
+        } else {
+            Ok(callee)
+        }
+    }
+
+    fn parse_argument_unary(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        match self.peek().map(|token| &token.kind) {
+            Some(TokenKind::Non) => {
+                self.advance();
+                Ok(Expression::Not(Box::new(
+                    self.parse_argument_unary(keyword_line, "non")?,
+                )))
+            }
+            Some(TokenKind::Minus) => {
+                self.advance();
+                Ok(Expression::Negate(Box::new(
+                    self.parse_argument_unary(keyword_line, "-")?,
+                )))
+            }
             _ => self.parse_primary(keyword_line, keyword),
         }
     }
@@ -686,22 +767,7 @@ impl Parser {
 
         match token.kind {
             TokenKind::Identifier(name) => Ok(Expression::Reference(name)),
-            TokenKind::FunctionIdentifier(function) => {
-                let mut arguments = Vec::new();
-                while self.peek().is_some_and(|next| {
-                    next.line == token.line
-                        && (Self::token_starts_call_argument(&next.kind)
-                            || (arguments.is_empty()
-                                && matches!(next.kind, TokenKind::Minus | TokenKind::Non)))
-                }) {
-                    arguments.push(self.parse_unary(token.line, &function)?);
-                }
-                Ok(Expression::Call {
-                    function,
-                    arguments,
-                    line: token.line,
-                })
-            }
+            TokenKind::FunctionIdentifier(function) => Ok(Expression::FunctionReference(function)),
             TokenKind::Pars => Ok(Expression::Pars(self.parse_loop_reference(token.line)?)),
             TokenKind::Index => Ok(Expression::Index(self.parse_index_reference(token.line)?)),
             TokenKind::Number(number) => Ok(Expression::Literal(Value::Numerus(number))),
@@ -713,7 +779,11 @@ impl Parser {
                 self.parse_conditional_expression(token)
             }
             TokenKind::LeftParen => {
-                let expression = self.parse_expression(token.line, "(")?;
+                let previous = self.context.suppress_implicit_invocation;
+                self.context.suppress_implicit_invocation = false;
+                let expression = self.parse_expression(token.line, "(");
+                self.context.suppress_implicit_invocation = previous;
+                let expression = expression?;
                 match self.advance_option() {
                     Some(Token {
                         kind: TokenKind::RightParen,
@@ -819,6 +889,11 @@ impl Parser {
                 ..
             }) => Some((DataType::Veritas, line)),
             Some(Token {
+                kind: TokenKind::Functio,
+                line,
+                ..
+            }) => Some((DataType::Functio, line)),
+            Some(Token {
                 kind: TokenKind::Nihil,
                 line,
                 ..
@@ -886,69 +961,72 @@ impl Parser {
             unreachable!("definitio functionis nomen minusculum requirit");
         };
 
-        let parameters = if matches!(
-            self.peek().map(|token| &token.kind),
-            Some(
-                TokenKind::Newline | TokenKind::Numerum | TokenKind::Textum | TokenKind::Veritatem
-            )
-        ) || matches!(
-            self.peek().map(|token| &token.kind),
-            Some(TokenKind::Nihil)
-        ) {
-            None
-        } else {
-            let mut parameters = Vec::new();
-            loop {
-                let parameter_token = self.advance_option().ok_or_else(|| {
-                    LanguageError::new(
-                        name_token.line,
-                        format!("Functio {name} parametrum aut 'accipit' exspectat"),
-                    )
-                })?;
-                let TokenKind::Identifier(parameter_name) = &parameter_token.kind else {
-                    return Err(parameter_token.error(format!(
-                        "Functio {name} nomen parametri littera maiuscula exspectat"
-                    )));
-                };
-                let parameter_name = parameter_name.clone();
-                if parameters
-                    .iter()
-                    .any(|parameter: &FunctionParameter| parameter.name == parameter_name)
-                {
-                    return Err(parameter_token.error(format!(
-                        "Parameter {parameter_name} in functione {name} iteratur"
-                    )));
-                }
-                let expected_type = self.parse_optional_parameter_type();
-                parameters.push(FunctionParameter {
-                    name: parameter_name,
-                    expected_type,
-                });
-
-                match self.peek().map(|token| &token.kind) {
-                    Some(TokenKind::Et) => {
-                        self.advance();
-                    }
-                    Some(TokenKind::Accipit) => {
-                        self.advance();
-                        break;
-                    }
-                    Some(_) => {
-                        return Err(self
-                            .peek()
-                            .expect("signum inspectum adest")
-                            .error("'et' aut 'accipit' post parametro exspectatur"));
-                    }
-                    None => {
-                        return Err(LanguageError::new(
+        let parameters =
+            if matches!(
+                self.peek().map(|token| &token.kind),
+                Some(
+                    TokenKind::Newline
+                        | TokenKind::Numerum
+                        | TokenKind::Textum
+                        | TokenKind::Veritatem
+                        | TokenKind::Functionem
+                )
+            ) || matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Nihil))
+            {
+                None
+            } else {
+                let mut parameters = Vec::new();
+                loop {
+                    let parameter_token = self.advance_option().ok_or_else(|| {
+                        LanguageError::new(
                             name_token.line,
-                            "'accipit' post parametrorum indice exspectatur",
-                        ));
+                            format!("Functio {name} parametrum aut 'accipit' exspectat"),
+                        )
+                    })?;
+                    let TokenKind::Identifier(parameter_name) = &parameter_token.kind else {
+                        return Err(parameter_token.error(format!(
+                            "Functio {name} nomen parametri littera maiuscula exspectat"
+                        )));
+                    };
+                    let parameter_name = parameter_name.clone();
+                    if parameters
+                        .iter()
+                        .any(|parameter: &FunctionParameter| parameter.name == parameter_name)
+                    {
+                        return Err(parameter_token.error(format!(
+                            "Parameter {parameter_name} in functione {name} iteratur"
+                        )));
+                    }
+                    let expected_type = self.parse_optional_parameter_type();
+                    parameters.push(FunctionParameter {
+                        name: parameter_name,
+                        expected_type,
+                    });
+
+                    match self.peek().map(|token| &token.kind) {
+                        Some(TokenKind::Et) => {
+                            self.advance();
+                        }
+                        Some(TokenKind::Accipit) => {
+                            self.advance();
+                            break;
+                        }
+                        Some(_) => {
+                            return Err(self
+                                .peek()
+                                .expect("signum inspectum adest")
+                                .error("'et' aut 'accipit' post parametro exspectatur"));
+                        }
+                        None => {
+                            return Err(LanguageError::new(
+                                name_token.line,
+                                "'accipit' post parametrorum indice exspectatur",
+                            ));
+                        }
                     }
                 }
-            }
-            Some(parameters)
-        };
+                Some(parameters)
+            };
 
         let expected_return_type =
             if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Et)) {
@@ -960,6 +1038,7 @@ impl Parser {
                     TokenKind::Numerum
                         | TokenKind::Textum
                         | TokenKind::Veritatem
+                        | TokenKind::Functionem
                         | TokenKind::Nihil
                 )
             ) {
@@ -993,6 +1072,7 @@ impl Parser {
             Some(TokenKind::Numerus) => DataType::Numerus,
             Some(TokenKind::Textus) => DataType::Textus,
             Some(TokenKind::Veritas) => DataType::Veritas,
+            Some(TokenKind::Functio) => DataType::Functio,
             _ => return None,
         };
         self.advance();
@@ -1007,6 +1087,7 @@ impl Parser {
             TokenKind::Numerum => DataType::Numerus,
             TokenKind::Textum => DataType::Textus,
             TokenKind::Veritatem => DataType::Veritas,
+            TokenKind::Functionem => DataType::Functio,
             TokenKind::Nihil => DataType::Nihil,
             _ => return Err(token.error("Genus reditus ante 'reddit' exspectatur")),
         };
@@ -1030,7 +1111,7 @@ impl Parser {
         if self.context.function_depth == 0 {
             return Err(token.error("redde extra functionem adhiberi non potest"));
         }
-        let expression = self.parse_expression(token.line, "redde")?;
+        let expression = self.parse_expression_suppressing_invocation(token.line, "redde")?;
         Ok(Statement::Return {
             expression,
             line: token.line,
@@ -1104,7 +1185,7 @@ impl Parser {
                 TokenKind::Newline => {
                     self.advance();
                 }
-                TokenKind::Scribe => statements.push(self.parse_scribe()?),
+                TokenKind::Dic => statements.push(self.parse_dic()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
@@ -1172,6 +1253,7 @@ impl Parser {
                         | TokenKind::Numerus
                         | TokenKind::Textus
                         | TokenKind::Veritas
+                        | TokenKind::Functio
                         | TokenKind::Nihil
                 )
         })
@@ -1270,7 +1352,7 @@ impl Parser {
             .peek()
             .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
         {
-            let element = self.parse_expression(line, name)?;
+            let element = self.parse_expression_suppressing_invocation(line, name)?;
             elements.push(element);
         }
 
@@ -1328,6 +1410,18 @@ impl Parser {
                 "Terminus indentationis exspectatur",
             )),
         }
+    }
+
+    fn parse_expression_suppressing_invocation(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+    ) -> Result<Expression, LanguageError> {
+        let previous = self.context.suppress_implicit_invocation;
+        self.context.suppress_implicit_invocation = true;
+        let result = self.parse_expression(keyword_line, keyword);
+        self.context.suppress_implicit_invocation = previous;
+        result
     }
 
     fn consume_indented_block_start(&mut self, line: usize) -> Result<(), LanguageError> {

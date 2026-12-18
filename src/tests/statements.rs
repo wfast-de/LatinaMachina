@@ -1,30 +1,30 @@
 use crate::run;
 
 #[test]
-fn scribe_gibt_text_aus() {
-    assert_eq!(run("scribe \"Salve\"").unwrap(), "Salve\n");
+fn dic_gibt_text_aus() {
+    assert_eq!(run("dic \"Salve\"").unwrap(), "Salve\n");
 }
 
 #[test]
-fn scribe_gibt_deklarierte_datenreferenzen_aus() {
+fn dic_gibt_deklarierte_datenreferenzen_aus() {
     let source = r#"Alter sit 40
 Name sit "Markus"
 Aktiv sit verum
 Inaktiv sit falsum
 OhneWert sit nihil
 
-scribe Alter
-scribe Name
-scribe Aktiv
-scribe Inaktiv
-scribe OhneWert"#;
+dic Alter
+dic Name
+dic Aktiv
+dic Inaktiv
+dic OhneWert"#;
 
     assert_eq!(run(source).unwrap(), "40\nMarkus\nverum\nfalsum\nnihil\n");
 }
 
 #[test]
-fn scribe_meldet_nicht_deklarierte_datenreferenzen() {
-    let error = run("scribe Unbekannt").unwrap_err();
+fn dic_meldet_nicht_deklarierte_datenreferenzen() {
+    let error = run("dic Unbekannt").unwrap_err();
     assert!(error.message.contains("Unbekannt"));
     assert!(error.message.contains("non declarata"));
 }
@@ -35,9 +35,9 @@ fn sit_declarat_datum_cum_genere_inferendo_aut_explicito() {
 Nomen textus sit "Marcus"
 Activus veritas sit verum
 
-scribe Aetas
-scribe Nomen
-scribe Activus"#;
+dic Aetas
+dic Nomen
+dic Activus"#;
 
     assert_eq!(run(source).unwrap(), "40\nMarcus\nverum\n");
 }
@@ -60,8 +60,8 @@ AlterNomen sit "Julia"
 Aetas fit 41
 Nomen fit AlterNomen
 
-scribe Aetas
-scribe Nomen"#;
+dic Aetas
+dic Nomen"#;
 
     assert_eq!(run(source).unwrap(), "41\nJulia\n");
 }
@@ -74,11 +74,11 @@ fn fit_datum_declaratum_requirit_et_datum_dynamicum_genus_mutare_potest() {
 
     let source = r#"Datum sit 40
 Datum fit "quadraginta"
-scribe Datum
+dic Datum
 Datum fit verum
-scribe Datum
+dic Datum
 Datum fit nihil
-scribe Datum"#;
+dic Datum"#;
     assert_eq!(run(source).unwrap(), "quadraginta\nverum\nnihil\n");
 }
 
@@ -97,10 +97,10 @@ fn fit_in_ambitu_valorem_proximum_mutat() {
 repete 1
     Nomen sit "interius"
     Nomen fit "mutatum"
-    scribe Nomen
+    dic Nomen
 
 
-scribe Nomen"#;
+dic Nomen"#;
 
     assert_eq!(run(source).unwrap(), "mutatum\nexterius\n");
 }
@@ -111,12 +111,12 @@ fn sint_collectionem_declarat_et_fiunt_totam_mutat() {
 Numeri fiunt 10 20
 
 repete per Numeri
-    scribe Pars
+    dic Pars
 
 
 Numeri fiunt
 repete per Numeri
-    scribe "Numquam"
+    dic "Numquam"
 "#;
 
     assert_eq!(run(source).unwrap(), "10\n20\n");
@@ -137,7 +137,7 @@ fn fit_et_fiunt_numerum_grammaticalem_servant() {
 
 #[test]
 fn repete_wiederholt_einen_block() {
-    let source = "repete 3\n    scribe \"Salve\"";
+    let source = "repete 3\n    dic \"Salve\"";
     assert_eq!(run(source).unwrap(), "Salve\nSalve\nSalve\n");
 }
 
@@ -146,7 +146,7 @@ fn si_fuehrt_einen_zutreffenden_zweig_aus() {
     let source = r#"Aetas sit 20
 
 si Aetas > 18
-    scribe "Adultus"
+    dic "Adultus"
 "#;
 
     assert_eq!(run(source).unwrap(), "Adultus\n");
@@ -159,13 +159,13 @@ fn sin_und_alioquin_werden_von_oben_nach_unten_geprueft() {
             r#"Aetas sit {age}
 
 si Aetas >= 18
-    scribe "Adultus"
+    dic "Adultus"
 sin Aetas >= 16
-    scribe "Adulescens"
+    dic "Adulescens"
 sin Aetas >= 13
-    scribe "Iuvenis"
+    dic "Iuvenis"
 alioquin
-    scribe "Infans"
+    dic "Infans"
 "#
         )
     };
@@ -183,12 +183,12 @@ Activus sit verum
 
 si Aetas >= 18
     si Activus
-        scribe "Activus"
+        dic "Activus"
     alioquin
-        scribe "Inactivus"
+        dic "Inactivus"
 
 alioquin
-    scribe "Minor"
+    dic "Minor"
 "#;
 
     assert_eq!(run(source).unwrap(), "Activus\n");
@@ -202,7 +202,7 @@ Status sit si Aetas >= 18
 alioquin
     "minor"
 
-scribe Status"#;
+dic Status"#;
 
     assert_eq!(run(source).unwrap(), "adultus\n");
 }
@@ -214,7 +214,7 @@ fn si_in_omni_parte_expressionis_assignatae_adhiberi_potest() {
 alioquin
     3
 
-scribe A"#;
+dic A"#;
 
     assert_eq!(run(source).unwrap(), "3\n");
 }
@@ -226,10 +226,10 @@ Secundus sit si falsum 2 alioquin 3
 Tertius sit si falsum 1 sin verum 2 alioquin 3
 Quartus sit si falsum 5
 
-scribe Primus
-scribe Secundus
-scribe Tertius
-scribe Quartus"#;
+dic Primus
+dic Secundus
+dic Tertius
+dic Quartus"#;
 
     assert_eq!(run(source).unwrap(), "2\n3\n2\nnihil\n");
 }
@@ -243,13 +243,13 @@ fn finis_non_est_verbum_reservatum() {
 
 #[test]
 fn indentatio_pythonica_spatia_consistentia_requirit() {
-    let tabs = run("repete 1\n\tscribe \"X\"").unwrap_err();
+    let tabs = run("repete 1\n\tdic \"X\"").unwrap_err();
     assert!(tabs.message.contains("Tabulatio"));
 
-    let inconsistent = run("repete 1\n    scribe \"X\"\n  scribe \"Y\"").unwrap_err();
+    let inconsistent = run("repete 1\n    dic \"X\"\n  dic \"Y\"").unwrap_err();
     assert!(inconsistent.message.contains("Indentatio"));
 
-    let two_spaces = run("repete 1\n  scribe \"X\"").unwrap();
+    let two_spaces = run("repete 1\n  dic \"X\"").unwrap();
     assert_eq!(two_spaces, "X\n");
 }
 
@@ -263,7 +263,7 @@ sin Puncta >= 60
 alioquin
     "reprobatus"
 
-scribe Status"#;
+dic Status"#;
 
     assert_eq!(run(source).unwrap(), "probatus\n");
 }
@@ -274,7 +274,7 @@ fn si_post_sit_sine_alioquin_nihil_reddit() {
 Status sit si Aetas >= 18
     "adultus"
 
-scribe Status"#;
+dic Status"#;
 
     assert_eq!(run(source).unwrap(), "nihil\n");
 }
@@ -288,7 +288,7 @@ Status fit si Activus
 alioquin
     "inactivus"
 
-scribe Status"#;
+dic Status"#;
 
     assert_eq!(run(source).unwrap(), "inactivus\n");
 }
@@ -300,14 +300,14 @@ fn si_dynamicum_genera_diversa_reddere_potest() {
 alioquin
     40
 
-scribe Datum
+dic Datum
 
 Datum fit si falsum
     "alius"
 alioquin
     40
 
-scribe Datum"#;
+dic Datum"#;
 
     assert_eq!(run(source).unwrap(), "textus\n40\n");
 }
@@ -333,20 +333,20 @@ fn si_genus_explicite_declaratum_nihil_accipit() {
 Status textus sit si Aetas >= 18
     "adultus"
 
-scribe Status
+dic Status
 Status fit "minor"
-scribe Status"#;
+dic Status"#;
 
     assert_eq!(run(source).unwrap(), "nihil\nminor\n");
 }
 
 #[test]
 fn si_extra_sit_aut_fit_expressio_non_est() {
-    let scribe_error = run(r#"scribe si verum
+    let dic_error = run(r#"dic si verum
     "X"
 "#)
     .unwrap_err();
-    assert!(scribe_error.message.contains("Expressio"));
+    assert!(dic_error.message.contains("Expressio"));
 
     let statement_error = run(r#"si verum
     "X"
@@ -359,7 +359,7 @@ fn si_extra_sit_aut_fit_expressio_non_est() {
 fn conditio_debet_esse_veritas() {
     let source = r#"Aetas sit 20
 si Aetas
-    scribe "Numquam"
+    dic "Numquam"
 "#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("veritas"));

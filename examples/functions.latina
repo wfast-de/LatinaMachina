@@ -14,6 +14,11 @@ responsum numerum reddit
     Fundamentum sit 40
     Fundamentum + 2
 
-scribe additio 20 22
-scribe factorialis 5
-scribe responsum
+# Functions are values and may be passed to other functions.
+applica Operatio functio et X numerus accipit et numerum reddit
+    Operatio X
+
+dic additio cum 20 22
+dic factorialis cum 5
+dic responsum cum
+dic applica cum factorialis 5

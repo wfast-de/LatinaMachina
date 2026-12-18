@@ -3,7 +3,7 @@ use crate::run;
 #[test]
 fn repete_per_intervallum_utrosque_terminos_includit() {
     let source = r#"repete ab 0 ad 10
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
 }
@@ -15,7 +15,7 @@ Terminus sit 5
 
 repete ab Initium ad Terminus
     Terminus sit 100
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "2\n3\n4\n5\n");
 }
@@ -23,7 +23,7 @@ repete ab Initium ad Terminus
 #[test]
 fn repete_per_intervallum_vacuum_est_si_initium_maius_est() {
     let source = r#"repete ab 5 ad 2
-    scribe "Numquam"
+    dic "Numquam"
 "#;
     assert_eq!(run(source).unwrap(), "");
 }
@@ -32,8 +32,8 @@ fn repete_per_intervallum_vacuum_est_si_initium_maius_est() {
 fn pars_et_pars_prior_relative_ad_ansam_innermost_referunt() {
     let source = r#"repete ab 1 ad 2
     repete ab 10 ad 11
-        scribe Pars prior
-        scribe Pars
+        dic Pars prior
+        dic Pars
 
 "#;
     assert_eq!(run(source).unwrap(), "1\n10\n1\n11\n2\n10\n2\n11\n");
@@ -44,8 +44,8 @@ fn pars_prior_semper_unum_gradum_exteriorem_significat() {
     let source = r#"repete ab 1 ad 1
     repete ab 10 ad 10
         repete ab 100 ad 100
-            scribe Pars
-            scribe Pars prior
+            dic Pars
+            dic Pars prior
 
 
 "#;
@@ -63,7 +63,7 @@ fn praeteri_et_exi_in_intervallo_operantur() {
         exi
 
 
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "0\n1\n2\n3\n4\n6\n7\n");
 }
@@ -71,16 +71,16 @@ fn praeteri_et_exi_in_intervallo_operantur() {
 #[test]
 fn praeteri_et_exi_in_repete_simplici_operantur() {
     let continue_source = r#"repete 3
-    scribe "ante"
+    dic "ante"
     praeteri
-    scribe "post"
+    dic "post"
 "#;
     assert_eq!(run(continue_source).unwrap(), "ante\nante\nante\n");
 
     let break_source = r#"repete 3
-    scribe "semel"
+    dic "semel"
     exi
-    scribe "numquam"
+    dic "numquam"
 "#;
     assert_eq!(run(break_source).unwrap(), "semel\n");
 }
@@ -96,7 +96,7 @@ repete per Numeri
     si Pars aequalis 4
         exi
 
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "1\n3\n");
 }
@@ -108,9 +108,9 @@ fn exi_tantum_ansam_innermost_relinquit() {
         si Pars aequalis 2
             exi
 
-        scribe Pars
+        dic Pars
 
-    scribe "exterior pergit"
+    dic "exterior pergit"
 "#;
     assert_eq!(
         run(source).unwrap(),
@@ -121,30 +121,30 @@ fn exi_tantum_ansam_innermost_relinquit() {
 #[test]
 fn exi_prior_ansam_superiorem_relinquit() {
     let source = r#"repete ab 1 ad 3
-    scribe Pars
+    dic Pars
     repete ab 1 ad 3
         si Pars aequalis 2
             exi prior
 
-        scribe Pars
+        dic Pars
 
-    scribe "numquam"
+    dic "numquam"
 
-scribe "post ansam""#;
+dic "post ansam""#;
     assert_eq!(run(source).unwrap(), "1\n1\npost ansam\n");
 }
 
 #[test]
 fn praeteri_prior_iterationem_superiorem_proximam_incipit() {
     let source = r#"repete ab 1 ad 3
-    scribe Pars
+    dic Pars
     repete ab 1 ad 3
         si Pars aequalis 2
             praeteri prior
 
-        scribe Pars
+        dic Pars
 
-    scribe "numquam"
+    dic "numquam"
 "#;
     assert_eq!(run(source).unwrap(), "1\n1\n2\n1\n3\n1\n");
 }
@@ -184,7 +184,7 @@ fn praeteri_et_exi_parametros_non_accipiunt() {
 fn termini_intervalli_debent_esse_numeri() {
     let invalid_start = run(r#"Initium sit "zero"
 repete ab Initium ad 2
-    scribe Pars
+    dic Pars
 "#)
     .unwrap_err();
     assert!(invalid_start.message.contains("initialis"));
@@ -193,7 +193,7 @@ repete ab Initium ad 2
 
     let invalid_end = run(r#"Terminus sit falsum
 repete ab 0 ad Terminus
-    scribe Pars
+    dic Pars
 "#)
     .unwrap_err();
     assert!(invalid_end.message.contains("finalis"));
@@ -202,7 +202,7 @@ repete ab 0 ad Terminus
 
 #[test]
 fn pars_extra_intervallum_et_assignatio_ad_pars_reiciuntur() {
-    let outside = run("scribe Pars").unwrap_err();
+    let outside = run("dic Pars").unwrap_err();
     assert!(outside.message.contains("Pars"));
     assert!(outside.message.contains("extra iterationem"));
 
@@ -211,7 +211,7 @@ fn pars_extra_intervallum_et_assignatio_ad_pars_reiciuntur() {
     assert!(assignment.message.contains("legi tantum"));
 
     let inactive_level = run(r#"repete ab 0 ad 0
-    scribe Pars prior
+    dic Pars prior
 "#)
     .unwrap_err();
     assert!(inactive_level.message.contains("ansam superiorem"));
@@ -221,9 +221,9 @@ fn pars_extra_intervallum_et_assignatio_ad_pars_reiciuntur() {
 fn pars_interior_post_exitum_iterationis_non_adest() {
     let error = run(r#"repete ab 0 ad 0
     repete ab 0 ad 0
-        scribe Pars prior
+        dic Pars prior
 
-    scribe Pars prior
+    dic Pars prior
 "#)
     .unwrap_err();
     assert!(error.message.contains("ansam superiorem"));
@@ -246,19 +246,19 @@ fn omnia_nomina_pars_reservata_sunt() {
 #[test]
 fn syntax_intervalli_invalida_reicitur() {
     let missing_ad = run(r#"repete ab 0 2
-    scribe Pars
+    dic Pars
 "#)
     .unwrap_err();
     assert!(missing_ad.message.contains("ad"));
 
     let obsolete_usque = run(r#"repete ab 0 usque ad 2
-    scribe Pars
+    dic Pars
 "#)
     .unwrap_err();
     assert!(obsolete_usque.message.contains("usque"));
     assert!(obsolete_usque.message.contains("Verbum reservatum ignotum"));
 
-    let missing_indentation = run("repete ab 0 ad 2\nscribe Pars").unwrap_err();
+    let missing_indentation = run("repete ab 0 ad 2\ndic Pars").unwrap_err();
     assert!(missing_indentation.message.contains("indent"));
 }
 
@@ -267,7 +267,7 @@ fn sint_creat_collectionem_et_repete_per_servat_ordinem() {
     let source = r#"Numeri sint 10 20 30
 
 repete per Numeri
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n");
 }
@@ -277,7 +277,7 @@ fn repete_per_collectionem_textuum_percurrit() {
     let source = r#"Nomina sint "Marcus" "Julia" "Anna"
 
 repete per Nomina
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "Marcus\nJulia\nAnna\n");
 }
@@ -288,8 +288,8 @@ fn index_collectionis_a_zero_incipit_et_numerus_est() {
 
 repete per Nomina
     CurrentIndex numerus sit Index
-    scribe CurrentIndex
-    scribe Pars
+    dic CurrentIndex
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "0\nMarcus\n1\nJulia\n2\nAnna\n");
 }
@@ -300,7 +300,7 @@ fn index_in_condicione_adhiberi_potest() {
 
 repete per Nomina
     si Index == 1
-        scribe Pars
+        dic Pars
 
 "#;
     assert_eq!(run(source).unwrap(), "Julia\n");
@@ -313,7 +313,7 @@ Secundus sit 20
 Numeri sint Primus Secundus 30
 
 repete per Numeri
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n");
 }
@@ -323,7 +323,7 @@ fn collectio_vacua_nullam_iterationem_facit() {
     let source = r#"Vacua sint
 
 repete per Vacua
-    scribe "Numquam"
+    dic "Numquam"
 "#;
     assert_eq!(run(source).unwrap(), "");
 }
@@ -339,7 +339,7 @@ adde verum ad Collecta
 adde nihil ad Collecta
 
 repete per Collecta
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
 }
@@ -356,10 +356,10 @@ repete per Fontes
 
 
 repete per Valores
-    scribe Pars
+    dic Pars
 
 repete per Indices
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "10\n20\n30\n0\n1\n2\n");
 }
@@ -372,7 +372,7 @@ Copia sit Originalia
 adde 2 ad Originalia
 
 repete per Copia
-    scribe Pars
+    dic Pars
 "#;
     assert_eq!(run(source).unwrap(), "1\n");
 }
@@ -403,7 +403,7 @@ Effectus sint repete per Fontes
 
 
 repete per Effectus
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "10\nMarcus\nverum\nnihil\n");
@@ -416,7 +416,7 @@ fn repete_post_sint_intervallum_in_collectionem_convertit() {
 
 
 repete per Quadrata
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "1\n4\n9\n16\n");
@@ -435,9 +435,9 @@ ExNihil sint repete per nihil
     Pars
 
 
-scribe ExNumero
-scribe ExCollectione
-scribe ExNihil"#;
+dic ExNumero
+dic ExCollectione
+dic ExNihil"#;
 
     assert_eq!(run(source).unwrap(), "nihil\nnihil\nnihil\n");
 }
@@ -456,14 +456,14 @@ Selecta sint repete per Numeri
 
 
 repete per Selecta
-    scribe Pars
+    dic Pars
 
 
 Omissa sint repete per Numeri
     praeteri
     Pars
 
-scribe Omissa"#;
+dic Omissa"#;
 
     assert_eq!(run(source).unwrap(), "1\n3\nnihil\n");
 }
@@ -476,7 +476,7 @@ fn adde_collectionem_pluralem_ex_nihil_materializat() {
 adde 7 ad Effectus
 
 repete per Effectus
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "7\n");
@@ -494,7 +494,7 @@ Numeri fiunt repete ab 3 ad 4
 
 
 repete per Numeri
-    scribe Pars
+    dic Pars
 "#;
 
     assert_eq!(run(source).unwrap(), "30\n40\n");
@@ -511,9 +511,9 @@ Effectus fit 4"#)
 fn repete_per_nihil_nullam_iterationem_facit() {
     let source = r#"Vacuum sit nihil
 repete per Vacuum
-    scribe "Numquam"
+    dic "Numquam"
 
-scribe "Finis""#;
+dic "Finis""#;
 
     assert_eq!(run(source).unwrap(), "Finis\n");
 }
@@ -524,16 +524,16 @@ fn in_valores_primitivos_in_collectione_invenit() {
 Nomen sit "Marcus"
 
 si 10 in Mixta
-    scribe "numerus"
+    dic "numerus"
 
 si Nomen in Mixta
-    scribe "textus"
+    dic "textus"
 
 si verum in Mixta
-    scribe "veritas"
+    dic "veritas"
 
 si nihil in Mixta
-    scribe "nihil"
+    dic "nihil"
 "#;
     assert_eq!(run(source).unwrap(), "numerus\ntextus\nveritas\nnihil\n");
 }
@@ -544,14 +544,14 @@ fn in_falsum_reddit_si_valor_abest_aut_collectio_vacua_est() {
 Vacua sint
 
 si 99 in Numeri
-    scribe "Numquam"
+    dic "Numquam"
 alioquin
-    scribe "absens"
+    dic "absens"
 
 si 1 in Vacua
-    scribe "Numquam"
+    dic "Numquam"
 alioquin
-    scribe "vacua"
+    dic "vacua"
 "#;
     assert_eq!(run(source).unwrap(), "absens\nvacua\n");
 }
@@ -560,7 +560,7 @@ alioquin
 fn in_collectionem_ad_dextram_et_valorem_primitivum_requirit() {
     let not_collection = run(r#"Aetas sit 20
 si 20 in Aetas
-    scribe "Numquam"
+    dic "Numquam"
 "#)
     .unwrap_err();
     assert!(not_collection.message.contains("'in'"));
@@ -570,7 +570,7 @@ si 20 in Aetas
     let collection_on_left = run(r#"Interna sint 1
 Externa sint Interna
 si Interna in Externa
-    scribe "Numquam"
+    dic "Numquam"
 "#)
     .unwrap_err();
     assert!(collection_on_left.message.contains("'in'"));
@@ -584,8 +584,8 @@ Nomina sint "A" "B"
 
 repete per Numeri
     repete per Nomina
-        scribe Pars prior
-        scribe Pars
+        dic Pars prior
+        dic Pars
 
 "#;
     assert_eq!(run(source).unwrap(), "1\nA\n1\nB\n2\nA\n2\nB\n");
@@ -598,8 +598,8 @@ Nomina sint "A" "B"
 
 repete per Numeri
     repete per Nomina
-        scribe Index prior
-        scribe Index
+        dic Index prior
+        dic Index
 
 "#;
     assert_eq!(run(source).unwrap(), "0\n0\n0\n1\n1\n0\n1\n1\n");
@@ -611,12 +611,12 @@ fn index_reservatus_et_solo_in_collectionibus_adest() {
     assert!(declaration.message.contains("Index"));
     assert!(declaration.message.contains("legi tantum"));
 
-    let outside = run("scribe Index").unwrap_err();
+    let outside = run("dic Index").unwrap_err();
     assert!(outside.message.contains("Index"));
     assert!(outside.message.contains("extra iterationem collectionis"));
 
     let range = run(r#"repete ab 0 ad 1
-    scribe Index
+    dic Index
 "#)
     .unwrap_err();
     assert!(range.message.contains("Index"));
@@ -624,7 +624,7 @@ fn index_reservatus_et_solo_in_collectionibus_adest() {
 
     let missing_prior = run(r#"Numeri sint 1
 repete per Numeri
-    scribe Index prior
+    dic Index prior
 "#)
     .unwrap_err();
     assert!(missing_prior.message.contains("Index prior"));
@@ -636,7 +636,7 @@ fn repete_per_valorem_non_iterabilem_reicit() {
     let source = r#"Aetas sit 20
 
 repete per Aetas
-    scribe Pars
+    dic Pars
 "#;
     let error = run(source).unwrap_err();
     assert!(error.message.contains("iterabilem"));
@@ -656,13 +656,13 @@ fn syntax_collectionis_invalida_reicitur() {
 #[test]
 fn verschachtelte_repete_bloecke_werden_korrekt_ausgefuehrt() {
     let source = r#"repete 3
-    scribe "Salve"
+    dic "Salve"
     repete 2
-        scribe "Mundus"
+        dic "Mundus"
 
 
 
-scribe "Finis""#;
+dic "Finis""#;
     let expected = "Salve\nMundus\nMundus\nSalve\nMundus\nMundus\nSalve\nMundus\nMundus\nFinis\n";
     assert_eq!(run(source).unwrap(), expected);
 }

@@ -1,20 +1,20 @@
 Aetas sit 40
 Nomen textus sit "Marcus"
 
-scribe Aetas
-scribe Nomen
+dic Aetas
+dic Nomen
 
 Aetas fit 41
 Nomen fit "Julia"
 
-scribe Aetas
-scribe Nomen
+dic Aetas
+dic Nomen
 
 si Aetas aequalis 41 et Nomen aequalis "Julia"
-    scribe "Mutationes rectae sunt"
+    dic "Mutationes rectae sunt"
 
 Numeri sint 1 2 3
 Numeri fiunt 10 20 30
 
 repete per Numeri
-    scribe Pars
+    dic Pars

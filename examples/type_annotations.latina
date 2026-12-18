@@ -7,13 +7,13 @@ Temperature numerus sit 36.5
 Greeting textus sit "Hello from LatinaMachina"
 Ready veritas sit falsum
 
-scribe "Inferred types:"
-scribe Age
-scribe Name
-scribe Active
-scribe NoValue
+dic "Inferred types:"
+dic Age
+dic Name
+dic Active
+dic NoValue
 
-scribe "Explicit type annotations:"
-scribe Temperature
-scribe Greeting
-scribe Ready
+dic "Explicit type annotations:"
+dic Temperature
+dic Greeting
+dic Ready
