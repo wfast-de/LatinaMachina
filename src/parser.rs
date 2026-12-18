@@ -32,7 +32,7 @@ struct ParseContext {
     loops: Vec<LoopCapabilities>,
     expression: ExpressionContext,
     function_depth: usize,
-    suppress_implicit_invocation: bool,
+    application: ApplicationContext,
 }
 
 struct LoopCapabilities {
@@ -45,6 +45,14 @@ enum ExpressionContext {
     #[default]
     Regular,
     Assignment,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ApplicationContext {
+    #[default]
+    Regular,
+    Reference,
+    CollectionElement,
 }
 
 impl Parser {
@@ -67,7 +75,6 @@ impl Parser {
                         token.error("alioquin extra condicionem aut plus quam semel non licet")
                     );
                 }
-                TokenKind::Dic => statements.push(self.parse_dic()?),
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
@@ -75,6 +82,9 @@ impl Parser {
                 TokenKind::Si => statements.push(self.parse_conditional()?),
                 TokenKind::Identifier(_) if self.identifier_starts_statement() => {
                     statements.push(self.parse_declaration()?)
+                }
+                TokenKind::Identifier(_) if self.reference_starts_invocation() => {
+                    statements.push(self.parse_expression_statement()?)
                 }
                 TokenKind::Identifier(_) if self.context.function_depth > 0 => {
                     statements.push(self.parse_expression_statement()?)
@@ -87,6 +97,9 @@ impl Parser {
                         "Nomen dati {name} littera maiuscula incipere debet"
                     )));
                 }
+                TokenKind::FunctionIdentifier(name) if name == "dic" => {
+                    statements.push(self.parse_dic_statement()?)
+                }
                 TokenKind::FunctionIdentifier(_) if self.function_starts_definition() => {
                     statements.push(self.parse_function_definition()?)
                 }
@@ -94,6 +107,9 @@ impl Parser {
                     statements.push(self.parse_expression_statement()?)
                 }
                 TokenKind::Redde => statements.push(self.parse_return()?),
+                TokenKind::Pars if self.reference_starts_invocation() => {
+                    statements.push(self.parse_expression_statement()?)
+                }
                 TokenKind::Pars => {
                     return Err(
                         token.error("Pars legi tantum potest neque declarari aut assignari")
@@ -129,19 +145,33 @@ impl Parser {
         Ok(statements)
     }
 
-    fn parse_dic(&mut self) -> Result<Statement, LanguageError> {
+    fn parse_dic_statement(&mut self) -> Result<Statement, LanguageError> {
         let line = self.advance().line;
-        let mut expressions = Vec::new();
+        let mut arguments = Vec::new();
         while self
             .peek()
-            .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
+            .is_some_and(|next| next.line == line && next.kind != TokenKind::Newline)
         {
-            expressions.push(self.parse_expression_suppressing_invocation(line, "dic")?);
+            arguments.push(InvocationArgument {
+                expression: self.parse_expression_with_application_context(
+                    line,
+                    "dic",
+                    ApplicationContext::Reference,
+                )?,
+                invoke: false,
+            });
         }
-        if expressions.is_empty() {
+        if arguments.is_empty() {
             return Err(LanguageError::new(line, "dic unum argumentum exspectat"));
         }
-        Ok(Statement::Dic { expressions, line })
+        Ok(Statement::Expression {
+            expression: Expression::Invocation {
+                callee: Box::new(Expression::FunctionReference("dic".to_owned())),
+                arguments,
+                line,
+            },
+            line,
+        })
     }
 
     fn parse_repeat(&mut self) -> Result<Statement, LanguageError> {
@@ -205,9 +235,9 @@ impl Parser {
         }
         if matches!(self.peek().map(|token| &token.kind), Some(TokenKind::Ab)) {
             self.advance();
-            let start = self.parse_expression_suppressing_invocation(line, "ab")?;
+            let start = self.parse_expression(line, "ab")?;
             self.expect_ad(line)?;
-            let end = self.parse_expression_suppressing_invocation(line, "ad")?;
+            let end = self.parse_expression(line, "ad")?;
             return Ok((RepeatSource::Range { start, end }, true, false));
         }
 
@@ -488,7 +518,7 @@ impl Parser {
     ) -> Result<Expression, LanguageError> {
         let previous = self.context.expression;
         self.context.expression = ExpressionContext::Assignment;
-        let result = self.parse_expression_suppressing_invocation(keyword_line, keyword);
+        let result = self.parse_expression(keyword_line, keyword);
         self.context.expression = previous;
         result
     }
@@ -498,7 +528,7 @@ impl Parser {
         keyword_line: usize,
         keyword: &str,
     ) -> Result<Expression, LanguageError> {
-        self.parse_expression_suppressing_invocation(keyword_line, keyword)
+        self.parse_expression(keyword_line, keyword)
     }
 
     fn parse_expression(
@@ -507,6 +537,19 @@ impl Parser {
         keyword: &str,
     ) -> Result<Expression, LanguageError> {
         self.parse_logical_or(keyword_line, keyword)
+    }
+
+    fn parse_expression_with_application_context(
+        &mut self,
+        keyword_line: usize,
+        keyword: &str,
+        application: ApplicationContext,
+    ) -> Result<Expression, LanguageError> {
+        let previous = self.context.application;
+        self.context.application = application;
+        let result = self.parse_expression(keyword_line, keyword);
+        self.context.application = previous;
+        result
     }
 
     fn parse_logical_or(
@@ -696,8 +739,30 @@ impl Parser {
             false
         };
 
-        if self.context.suppress_implicit_invocation && !explicit {
+        let can_be_called = matches!(
+            callee,
+            Expression::FunctionReference(_) | Expression::Reference(_) | Expression::Pars(_)
+        );
+        if !explicit && !can_be_called {
             return Ok(callee);
+        }
+
+        if !explicit {
+            match self.context.application {
+                ApplicationContext::Reference => return Ok(callee),
+                ApplicationContext::CollectionElement => {
+                    return if matches!(callee, Expression::FunctionReference(_)) {
+                        Ok(Expression::Invocation {
+                            callee: Box::new(callee),
+                            arguments: Vec::new(),
+                            line,
+                        })
+                    } else {
+                        Ok(callee)
+                    };
+                }
+                ApplicationContext::Regular => {}
+            }
         }
 
         let accepts_leading_unary_argument = matches!(callee, Expression::FunctionReference(_));
@@ -779,11 +844,11 @@ impl Parser {
                 self.parse_conditional_expression(token)
             }
             TokenKind::LeftParen => {
-                let previous = self.context.suppress_implicit_invocation;
-                self.context.suppress_implicit_invocation = false;
-                let expression = self.parse_expression(token.line, "(");
-                self.context.suppress_implicit_invocation = previous;
-                let expression = expression?;
+                let expression = self.parse_expression_with_application_context(
+                    token.line,
+                    "(",
+                    ApplicationContext::Regular,
+                )?;
                 match self.advance_option() {
                     Some(Token {
                         kind: TokenKind::RightParen,
@@ -1111,7 +1176,7 @@ impl Parser {
         if self.context.function_depth == 0 {
             return Err(token.error("redde extra functionem adhiberi non potest"));
         }
-        let expression = self.parse_expression_suppressing_invocation(token.line, "redde")?;
+        let expression = self.parse_expression(token.line, "redde")?;
         Ok(Statement::Return {
             expression,
             line: token.line,
@@ -1185,7 +1250,9 @@ impl Parser {
                 TokenKind::Newline => {
                     self.advance();
                 }
-                TokenKind::Dic => statements.push(self.parse_dic()?),
+                TokenKind::FunctionIdentifier(name) if name == "dic" => {
+                    statements.push(self.parse_dic_statement()?)
+                }
                 TokenKind::Repete => statements.push(self.parse_repeat()?),
                 TokenKind::Adde => statements.push(self.parse_add()?),
                 TokenKind::Praeteri => statements.push(self.parse_loop_control(true)?),
@@ -1208,31 +1275,39 @@ impl Parser {
                     );
                 }
                 _ => {
-                    let value = self.parse_expression(token.line, "repete")?;
+                    let expression_line = token.line;
+                    let value = self.parse_expression(expression_line, "repete")?;
+                    if self.peek().is_some_and(|next| {
+                        next.line == expression_line && next.kind != TokenKind::Newline
+                    }) {
+                        return Err(self
+                            .peek()
+                            .expect("signum inspectum adest")
+                            .error("Finis expressionis aut linea nova exspectatur"));
+                    }
                     while matches!(
                         self.peek().map(|token| &token.kind),
                         Some(TokenKind::Newline)
                     ) {
                         self.advance();
                     }
-                    match self.advance_option() {
-                        Some(Token {
-                            kind: TokenKind::Dedent,
-                            ..
-                        }) => {}
-                        Some(token) => {
-                            return Err(token.error(
-                                "Expressio finalis collectionis ultima in grege esse debet",
-                            ));
-                        }
-                        None => {
-                            return Err(LanguageError::new(
-                                line,
-                                "Collectio ex repete abrupte terminatur",
-                            ));
-                        }
+                    if matches!(
+                        self.peek().map(|token| &token.kind),
+                        Some(TokenKind::Dedent)
+                    ) {
+                        self.advance();
+                        return Ok((statements, value));
                     }
-                    return Ok((statements, value));
+                    if self.peek().is_none() {
+                        return Err(LanguageError::new(
+                            line,
+                            "Collectio ex repete abrupte terminatur",
+                        ));
+                    }
+                    statements.push(Statement::Expression {
+                        expression: value,
+                        line: expression_line,
+                    });
                 }
             }
         }
@@ -1256,6 +1331,19 @@ impl Parser {
                         | TokenKind::Functio
                         | TokenKind::Nihil
                 )
+        })
+    }
+
+    fn reference_starts_invocation(&self) -> bool {
+        let Some(reference) = self.peek() else {
+            return false;
+        };
+        self.tokens.get(self.position + 1).is_some_and(|token| {
+            token.line == reference.line
+                && (token.kind == TokenKind::Cum
+                    || (Self::token_starts_call_argument(&token.kind)
+                        && !matches!(token.kind, TokenKind::FunctionIdentifier(_)))
+                    || matches!(token.kind, TokenKind::Minus | TokenKind::Non))
         })
     }
 
@@ -1352,7 +1440,11 @@ impl Parser {
             .peek()
             .is_some_and(|token| token.line == line && token.kind != TokenKind::Newline)
         {
-            let element = self.parse_expression_suppressing_invocation(line, name)?;
+            let element = self.parse_expression_with_application_context(
+                line,
+                name,
+                ApplicationContext::CollectionElement,
+            )?;
             elements.push(element);
         }
 
@@ -1410,18 +1502,6 @@ impl Parser {
                 "Terminus indentationis exspectatur",
             )),
         }
-    }
-
-    fn parse_expression_suppressing_invocation(
-        &mut self,
-        keyword_line: usize,
-        keyword: &str,
-    ) -> Result<Expression, LanguageError> {
-        let previous = self.context.suppress_implicit_invocation;
-        self.context.suppress_implicit_invocation = true;
-        let result = self.parse_expression(keyword_line, keyword);
-        self.context.suppress_implicit_invocation = previous;
-        result
     }
 
     fn consume_indented_block_start(&mut self, line: usize) -> Result<(), LanguageError> {

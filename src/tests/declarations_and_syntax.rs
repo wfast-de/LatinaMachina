@@ -180,7 +180,7 @@ fn datenbezeichner_muessen_mit_grossbuchstaben_beginnen() {
 #[test]
 fn schluesselwoerter_sind_kleingeschrieben_und_case_sensitive() {
     let error = run("Aetas Est 40").unwrap_err();
-    assert!(error.message.contains("sit"));
+    assert!(error.message.contains("non declarata"));
 }
 
 #[test]

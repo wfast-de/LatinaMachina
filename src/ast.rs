@@ -173,10 +173,6 @@ pub enum Initializer {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statement {
-    Dic {
-        expressions: Vec<Expression>,
-        line: usize,
-    },
     Repeat {
         source: RepeatSource,
         body: Vec<Statement>,

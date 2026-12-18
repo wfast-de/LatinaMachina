@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::io::{BufRead, Write};
 
 use crate::{
     ArithmeticOperator, CollectExpression, ComparisonOperator, DataType, Expression,
@@ -6,11 +7,15 @@ use crate::{
     LoopReference, LoopTarget, RepeatSource, Statement, Value,
 };
 
-pub(crate) fn interpret(program: &[Statement]) -> Result<String, LanguageError> {
-    let mut interpreter = Interpreter::new();
+pub(crate) fn interpret(
+    program: &[Statement],
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<(), LanguageError> {
+    let mut interpreter = Interpreter::new(input, output);
     let control = interpreter.execute(program)?;
     debug_assert!(matches!(control, LoopControl::None));
-    Ok(interpreter.output)
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,23 +52,55 @@ struct LoopFrame {
 struct Function {
     parameters: Vec<FunctionParameter>,
     expected_return_type: Option<DataType>,
-    body: Vec<Statement>,
+    implementation: FunctionImplementation,
     line: usize,
 }
 
-struct Interpreter {
-    output: String,
+#[derive(Clone)]
+enum FunctionImplementation {
+    User(Vec<Statement>),
+    Dic,
+    Accipe,
+}
+
+struct Interpreter<'io> {
+    input: &'io mut dyn BufRead,
+    output: &'io mut dyn Write,
     data: Environment,
     functions: HashMap<String, Function>,
     loop_frames: Vec<LoopFrame>,
 }
 
-impl Interpreter {
-    fn new() -> Self {
+impl<'io> Interpreter<'io> {
+    fn new(input: &'io mut dyn BufRead, output: &'io mut dyn Write) -> Self {
+        let functions = HashMap::from([
+            (
+                "dic".to_owned(),
+                Function {
+                    parameters: vec![FunctionParameter {
+                        name: "Valor".to_owned(),
+                        expected_type: None,
+                    }],
+                    expected_return_type: Some(DataType::Nihil),
+                    implementation: FunctionImplementation::Dic,
+                    line: 1,
+                },
+            ),
+            (
+                "accipe".to_owned(),
+                Function {
+                    parameters: Vec::new(),
+                    expected_return_type: Some(DataType::Textus),
+                    implementation: FunctionImplementation::Accipe,
+                    line: 1,
+                },
+            ),
+        ]);
         Self {
-            output: String::new(),
+            input,
+            output,
             data: Environment::new(),
-            functions: HashMap::new(),
+            functions,
             loop_frames: Vec::new(),
         }
     }
@@ -125,28 +162,10 @@ impl Environment {
     }
 }
 
-impl Interpreter {
+impl Interpreter<'_> {
     fn execute(&mut self, statements: &[Statement]) -> Result<LoopControl, LanguageError> {
         for statement in statements {
             match statement {
-                Statement::Dic { expressions, line } => {
-                    let mut values = Vec::with_capacity(expressions.len());
-                    for expression in expressions {
-                        values.push(evaluate_expression(expression, self, *line)?);
-                    }
-                    if values.len() != 1 {
-                        return Err(LanguageError::new(
-                            *line,
-                            format!(
-                                "dic unum argumentum exspectat, sed {} accepit",
-                                values.len()
-                            ),
-                        ));
-                    }
-                    let value = values.pop().expect("unus valor probatus est");
-                    append_value(&mut self.output, &value, *line)?;
-                    self.output.push('\n');
-                }
                 Statement::Repeat { source, body, line } => {
                     let (_, control) = execute_repeat(source, body, None, *line, self)?;
                     if control != LoopControl::None {
@@ -200,6 +219,7 @@ impl Interpreter {
                     number,
                     line,
                 } => {
+                    reject_function_data_name(name, &self.functions, *line)?;
                     if let (Some(expected_type), Initializer::Expression(expression)) =
                         (expected_type, initializer)
                     {
@@ -207,6 +227,7 @@ impl Interpreter {
                             expression,
                             *expected_type,
                             &self.data,
+                            &self.functions,
                             &self.loop_frames,
                             *line,
                             name,
@@ -258,6 +279,7 @@ impl Interpreter {
                             expression,
                             declared_type,
                             &self.data,
+                            &self.functions,
                             &self.loop_frames,
                             *line,
                             name,
@@ -343,15 +365,35 @@ impl Interpreter {
                             format!("Functio {name} iam definita est"),
                         ));
                     }
-                    let parameters = parameters
-                        .clone()
-                        .unwrap_or_else(|| infer_parameters(body, &self.data));
+                    let reference_name = function_reference_name(name);
+                    if self.data.get(&reference_name).is_some() {
+                        return Err(LanguageError::new(
+                            *line,
+                            format!(
+                                "Functio {name} definiri non potest, quia datum {reference_name} iam declaratum est"
+                            ),
+                        ));
+                    }
+                    let parameters = parameters.clone().unwrap_or_else(|| {
+                        infer_parameters(body, &self.data, &self.functions, name)
+                    });
+                    for parameter in &parameters {
+                        if paired_function_exists(&parameter.name, &self.functions, Some(name)) {
+                            return Err(LanguageError::new(
+                                *line,
+                                format!(
+                                    "Parameter {} cum nomine functionis confligit",
+                                    parameter.name
+                                ),
+                            ));
+                        }
+                    }
                     self.functions.insert(
                         name.clone(),
                         Function {
                             parameters,
                             expected_return_type: *expected_return_type,
-                            body: body.clone(),
+                            implementation: FunctionImplementation::User(body.clone()),
                             line: *line,
                         },
                     );
@@ -577,11 +619,17 @@ fn evaluate_expression(
 ) -> Result<Value, LanguageError> {
     match expression {
         Expression::Literal(value) => Ok(value.clone()),
-        Expression::Reference(name) => interpreter
-            .data
-            .get(name)
-            .cloned()
-            .ok_or_else(|| undeclared_reference(line, name)),
+        Expression::Reference(name) => {
+            if let Some(value) = interpreter.data.get(name) {
+                return Ok(value.clone());
+            }
+            if let Some(function) = paired_function_name(name)
+                && interpreter.functions.contains_key(&function)
+            {
+                return Ok(Value::Function(function));
+            }
+            Err(undeclared_reference(line, name))
+        }
         Expression::Pars(reference) => loop_value(&interpreter.loop_frames, *reference, line),
         Expression::Index(reference) => {
             collection_index(&interpreter.loop_frames, *reference, line)
@@ -842,6 +890,15 @@ fn call_named_function(
         .ok_or_else(|| LanguageError::new(line, format!("Functio {name} non definita est")))?;
 
     if values.len() != function.parameters.len() {
+        if matches!(function.implementation, FunctionImplementation::Dic) {
+            return Err(LanguageError::new(
+                line,
+                format!(
+                    "dic unum argumentum exspectat, sed {} accepit",
+                    values.len()
+                ),
+            ));
+        }
         return Err(LanguageError::new(
             line,
             format!(
@@ -869,20 +926,59 @@ fn call_named_function(
         }
     }
 
-    interpreter.data.push_scope();
-    for (parameter, value) in function.parameters.iter().zip(values) {
-        let declared = interpreter.data.declare(
-            parameter.name.clone(),
-            value,
-            parameter.expected_type,
-            GrammaticalNumber::Singular,
-        );
-        debug_assert!(declared);
-    }
+    let value = match &function.implementation {
+        FunctionImplementation::User(body) => {
+            interpreter.data.push_scope();
+            for (parameter, value) in function.parameters.iter().zip(values) {
+                let declared = interpreter.data.declare(
+                    parameter.name.clone(),
+                    value,
+                    parameter.expected_type,
+                    GrammaticalNumber::Singular,
+                );
+                debug_assert!(declared);
+            }
 
-    let result = execute_function_body(&function.body, interpreter);
-    interpreter.data.pop_scope();
-    let value = result?;
+            let result = execute_function_body(body, interpreter);
+            interpreter.data.pop_scope();
+            result?
+        }
+        FunctionImplementation::Dic => {
+            let value = values
+                .into_iter()
+                .next()
+                .expect("functio dic unum valorem probatum accepit");
+            let mut rendered = String::new();
+            append_value(&mut rendered, &value, line)?;
+            writeln!(&mut *interpreter.output, "{rendered}").map_err(|error| {
+                LanguageError::new(line, format!("Effectus emitti non potuit: {error}"))
+            })?;
+            Value::Nihil
+        }
+        FunctionImplementation::Accipe => {
+            interpreter.output.flush().map_err(|error| {
+                LanguageError::new(line, format!("Effectus emitti non potuit: {error}"))
+            })?;
+            let mut received = String::new();
+            let length = interpreter
+                .input
+                .read_line(&mut received)
+                .map_err(|error| {
+                    LanguageError::new(line, format!("Ingressus accipi non potuit: {error}"))
+                })?;
+            if length == 0 {
+                Value::Nihil
+            } else {
+                if received.ends_with('\n') {
+                    received.pop();
+                    if received.ends_with('\r') {
+                        received.pop();
+                    }
+                }
+                Value::Textus(received)
+            }
+        }
+    };
 
     if let Some(expected_type) = function.expected_return_type
         && value.data_type() != expected_type
@@ -931,11 +1027,12 @@ fn validate_expression_result_types(
     expression: &Expression,
     expected: DataType,
     data: &Environment,
+    functions: &HashMap<String, Function>,
     loop_frames: &[LoopFrame],
     line: usize,
     name: &str,
 ) -> Result<(), LanguageError> {
-    for actual in expression_result_types(expression, data, loop_frames, line)? {
+    for actual in expression_result_types(expression, data, functions, loop_frames, line)? {
         if actual != expected && actual != DataType::Nihil {
             return Err(type_conflict(line, name, expected, actual));
         }
@@ -946,20 +1043,26 @@ fn validate_expression_result_types(
 fn expression_result_types(
     expression: &Expression,
     data: &Environment,
+    functions: &HashMap<String, Function>,
     loop_frames: &[LoopFrame],
     line: usize,
 ) -> Result<Vec<DataType>, LanguageError> {
     let types = match expression {
         Expression::Literal(value) => vec![value.data_type()],
         Expression::Reference(name) => {
-            let binding = data
-                .get_binding(name)
-                .ok_or_else(|| undeclared_reference(line, name))?;
-            vec![
-                binding
-                    .declared_type
-                    .unwrap_or_else(|| binding.value.data_type()),
-            ]
+            if let Some(binding) = data.get_binding(name) {
+                vec![
+                    binding
+                        .declared_type
+                        .unwrap_or_else(|| binding.value.data_type()),
+                ]
+            } else if paired_function_name(name)
+                .is_some_and(|function| functions.contains_key(&function))
+            {
+                vec![DataType::Functio]
+            } else {
+                return Err(undeclared_reference(line, name));
+            }
         }
         Expression::Pars(reference) => {
             vec![loop_value(loop_frames, *reference, line)?.data_type()]
@@ -979,16 +1082,22 @@ fn expression_result_types(
         } => {
             let mut types = Vec::new();
             for branch in branches {
-                for data_type in
-                    expression_result_types(&branch.value, data, loop_frames, branch.line)?
-                {
+                for data_type in expression_result_types(
+                    &branch.value,
+                    data,
+                    functions,
+                    loop_frames,
+                    branch.line,
+                )? {
                     if !types.contains(&data_type) {
                         types.push(data_type);
                     }
                 }
             }
             if let Some(otherwise) = otherwise {
-                for data_type in expression_result_types(otherwise, data, loop_frames, line)? {
+                for data_type in
+                    expression_result_types(otherwise, data, functions, loop_frames, line)?
+                {
                     if !types.contains(&data_type) {
                         types.push(data_type);
                     }
@@ -1099,6 +1208,51 @@ fn undeclared_reference(line: usize, name: &str) -> LanguageError {
     LanguageError::new(line, format!("Referentia dati {name} non declarata est"))
 }
 
+fn paired_function_name(reference: &str) -> Option<String> {
+    let mut characters = reference.chars();
+    let first = characters.next()?;
+    if !first.is_uppercase() {
+        return None;
+    }
+    Some(first.to_lowercase().chain(characters).collect())
+}
+
+fn function_reference_name(function: &str) -> String {
+    let mut characters = function.chars();
+    let Some(first) = characters.next() else {
+        return String::new();
+    };
+    first.to_uppercase().chain(characters).collect()
+}
+
+fn paired_function_exists(
+    data_name: &str,
+    functions: &HashMap<String, Function>,
+    additional_function: Option<&str>,
+) -> bool {
+    paired_function_name(data_name).is_some_and(|function| {
+        functions.contains_key(&function) || additional_function == Some(function.as_str())
+    })
+}
+
+fn reject_function_data_name(
+    data_name: &str,
+    functions: &HashMap<String, Function>,
+    line: usize,
+) -> Result<(), LanguageError> {
+    if let Some(function) = paired_function_name(data_name)
+        && functions.contains_key(&function)
+    {
+        return Err(LanguageError::new(
+            line,
+            format!(
+                "Datum {data_name} declarari non potest, quia est referentia functionis {function}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn range_type_error(line: usize, boundary: &str, actual: DataType) -> LanguageError {
     LanguageError::new(
         line,
@@ -1186,7 +1340,12 @@ fn primitive_values_equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-fn infer_parameters(body: &[Statement], outer: &Environment) -> Vec<FunctionParameter> {
+fn infer_parameters(
+    body: &[Statement],
+    outer: &Environment,
+    functions: &HashMap<String, Function>,
+    current_function: &str,
+) -> Vec<FunctionParameter> {
     let mut local_names = HashSet::new();
     collect_local_names(body, &mut local_names);
 
@@ -1197,7 +1356,10 @@ fn infer_parameters(body: &[Statement], outer: &Environment) -> Vec<FunctionPara
     references
         .into_iter()
         .filter(|name| {
-            !local_names.contains(name) && outer.get(name).is_none() && seen.insert(name.clone())
+            !local_names.contains(name)
+                && outer.get(name).is_none()
+                && !paired_function_exists(name, functions, Some(current_function))
+                && seen.insert(name.clone())
         })
         .map(|name| FunctionParameter {
             name,
@@ -1230,7 +1392,6 @@ fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
                 }
             }
             Statement::FunctionDefinition { .. }
-            | Statement::Dic { .. }
             | Statement::Add { .. }
             | Statement::Praeteri(_)
             | Statement::Exi(_)
@@ -1244,11 +1405,6 @@ fn collect_local_names(statements: &[Statement], names: &mut HashSet<String>) {
 fn collect_statement_references(statements: &[Statement], references: &mut Vec<String>) {
     for statement in statements {
         match statement {
-            Statement::Dic { expressions, .. } => {
-                for expression in expressions {
-                    collect_expression_references(expression, references);
-                }
-            }
             Statement::Return { expression, .. } | Statement::Expression { expression, .. } => {
                 collect_expression_references(expression, references);
             }

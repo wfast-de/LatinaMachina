@@ -1,4 +1,4 @@
-use crate::run;
+use crate::{run, run_with_input};
 
 #[test]
 fn parametri_impliciti_ordine_primae_occurrence_inferuntur() {
@@ -198,7 +198,7 @@ fn functio_est_valor_qui_assignari_et_invocari_potest() {
     let source = r#"incrementum X numerus accipit et numerum reddit
     X + 1
 
-Operatio functio sit incrementum
+Operatio functio sit Incrementum
 dic Operatio cum 41
 "#;
 
@@ -213,7 +213,7 @@ fn functiones_in_collectionibus_servari_possunt() {
 duplicatio X numerus accipit
     X * 2
 
-Operationes sint incrementum duplicatio
+Operationes sint Incrementum Duplicatio
 repete per Operationes
     dic Pars cum 5
 "#;
@@ -229,7 +229,7 @@ fn functio_alteri_functioni_ut_parameter_traditur() {
 applica Operatio functio et X numerus accipit et numerum reddit
     Operatio X
 
-dic applica cum incrementum 41
+dic applica cum Incrementum 41
 "#;
 
     assert_eq!(run(source).unwrap(), "42\n");
@@ -241,7 +241,7 @@ fn functio_ex_functione_reddi_potest() {
     X + 1
 
 elige functionem reddit
-    redde incrementum
+    redde Incrementum
 
 Operatio functio sit elige cum
 dic Operatio cum 41
@@ -275,4 +275,84 @@ dic additio 20 22
 
     assert!(error.message.contains("dic unum argumentum"));
     assert!(error.message.contains("3 accepit"));
+}
+
+#[test]
+fn nomen_minusculum_invocat_et_maiusculum_functionem_refert() {
+    let source = r#"responsum numerum reddit
+    42
+
+Valor sit responsum
+Referentia functio sit Responsum
+dic Valor
+dic Referentia cum
+"#;
+
+    assert_eq!(run(source).unwrap(), "42\n42\n");
+}
+
+#[test]
+fn dic_est_functio_quae_servari_tradi_et_invocari_potest() {
+    let source = r#"applica Operatio functio et Valor textus accipit
+    Operatio Valor
+
+Operationes sint Dic
+repete per Operationes
+    Pars "ex collectione"
+
+applica Dic "ut parameter"
+"#;
+
+    assert_eq!(run(source).unwrap(), "ex collectione\nut parameter\n");
+}
+
+#[test]
+fn nomen_maiusculum_functionis_datum_ordinarium_esse_non_potest() {
+    let post_function = run(r#"additio
+    A + B
+
+Additio sit 42
+"#)
+    .unwrap_err();
+    assert!(post_function.message.contains("Additio"));
+    assert!(post_function.message.contains("functionis additio"));
+
+    let ante_function = run(r#"Additio sit 42
+
+additio
+    A + B
+"#)
+    .unwrap_err();
+    assert!(ante_function.message.contains("Additio"));
+    assert!(ante_function.message.contains("additio"));
+}
+
+#[test]
+fn accipe_lineam_recipit_et_in_fine_nihil_reddit() {
+    let source = r#"Nomen textus sit accipe
+Vacuum textus sit accipe
+Finis textus sit accipe
+
+dic Nomen
+dic Vacuum
+dic Finis
+"#;
+
+    assert_eq!(
+        run_with_input(source, "Marcus\r\n\n").unwrap(),
+        "Marcus\n\nnihil\n"
+    );
+}
+
+#[test]
+fn accipe_est_functio_referenda_et_nested_invocanda() {
+    let source = r#"Lector functio sit Accipe
+dic Lector cum
+"#;
+
+    assert_eq!(run_with_input(source, "Julia\n").unwrap(), "Julia\n");
+
+    let error = run_with_input("accipe \"nimis\"", "").unwrap_err();
+    assert!(error.message.contains("0 parametros"));
+    assert!(error.message.contains("1 accepit"));
 }

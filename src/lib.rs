@@ -6,7 +6,7 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
+use std::{fmt, io};
 
 pub use ast::*;
 
@@ -81,7 +81,24 @@ impl fmt::Display for LanguageError {
 impl std::error::Error for LanguageError {}
 
 pub fn run(source: &str) -> Result<String, LanguageError> {
+    run_with_input(source, "")
+}
+
+/// Executes source code with text supplied as the program's standard input.
+pub fn run_with_input(source: &str, input: &str) -> Result<String, LanguageError> {
+    let mut input = io::Cursor::new(input.as_bytes());
+    let mut output = Vec::new();
+    run_with_io(source, &mut input, &mut output)?;
+    Ok(String::from_utf8(output).expect("LatinaMachina output is valid UTF-8"))
+}
+
+/// Executes source code using streaming input and output.
+pub fn run_with_io(
+    source: &str,
+    input: &mut dyn io::BufRead,
+    output: &mut dyn io::Write,
+) -> Result<(), LanguageError> {
     let tokens = lexer::lex(source)?;
     let program = parser::parse(tokens)?;
-    interpreter::interpret(&program)
+    interpreter::interpret(&program, input, output)
 }

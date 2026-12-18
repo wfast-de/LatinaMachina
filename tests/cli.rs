@@ -30,6 +30,25 @@ fn run_cli_file(path: &Path) -> std::process::Output {
         .expect("interpreter binary should run")
 }
 
+fn run_cli_file_with_input(path: &Path, input: &str) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_latinamachina"))
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("interpreter binary should run");
+
+    child
+        .stdin
+        .take()
+        .expect("stdin should be piped")
+        .write_all(input.as_bytes())
+        .expect("program input should be written");
+
+    child.wait_with_output().expect("interpreter should finish")
+}
+
 #[test]
 fn cli_executes_source_from_standard_input() {
     let output = run_cli("Nomen sit \"Marcus\"\ndic Nomen");
@@ -61,6 +80,21 @@ fn cli_executes_a_source_file() {
 
     assert!(output.status.success());
     assert_eq!(String::from_utf8_lossy(&output.stdout), "Ex archivo\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn cli_supplies_standard_input_to_a_source_file() {
+    let path =
+        std::env::temp_dir().join(format!("latinamachina-input-{}.latina", std::process::id()));
+    fs::write(&path, "dic \"Nomen?\"\nNomen textus sit accipe\ndic Nomen")
+        .expect("temporary source file should be written");
+
+    let output = run_cli_file_with_input(&path, "Marcus\n");
+    fs::remove_file(&path).expect("temporary source file should be removed");
+
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Nomen?\nMarcus\n");
     assert!(output.stderr.is_empty());
 }
 

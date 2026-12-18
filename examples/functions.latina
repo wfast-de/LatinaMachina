@@ -21,4 +21,9 @@ applica Operatio functio et X numerus accipit et numerum reddit
 dic additio cum 20 22
 dic factorialis cum 5
 dic responsum cum
-dic applica cum factorialis 5
+dic applica cum Factorialis 5
+
+# The built-in output function is also an ordinary function value.
+Operationes sint Dic
+repete per Operationes
+    Pars "Salve ex collectione"

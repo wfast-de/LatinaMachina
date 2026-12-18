@@ -11,6 +11,7 @@ executed directly; they are not currently compiled into native executables.
 The language currently supports:
 
 - output with `dic`;
+- line-oriented user input with `accipe`;
 - dynamic and explicitly typed data declarations with `sit`;
 - reassignment with `fit`, including conditional values;
 - `numerus`, `textus`, `veritas`, `functio`, `nihil`, and collections;
@@ -24,13 +25,14 @@ The language currently supports:
 - loop control with `praeteri` and `exi`;
 - first-class functions with inferred or explicit parameters, return types, and recursion.
 
-Keywords and function identifiers are lowercase; data identifiers and function
-parameters begin with an uppercase letter. Names are case-sensitive. Like
-Python, indentation defines blocks. A block may use any positive number of
-spaces, but all statements at the same level must use exactly the same
-indentation. Tabs are not allowed. The former `finis` keyword no longer exists.
-
-User input is not defined yet.
+Keywords and invoked function identifiers are lowercase; data identifiers,
+function references, and function parameters begin with an uppercase letter.
+For example, `additio` invokes the function while `Additio` denotes the
+function itself. These paired forms share one name, so a separate datum named
+`Additio` cannot coexist with the function `additio`. Like Python, indentation
+defines blocks. A block may use any positive number of spaces, but all
+statements at the same level must use exactly the same indentation. Tabs are
+not allowed. The former `finis` keyword no longer exists.
 
 ## Comments
 
@@ -67,6 +69,26 @@ alioquin
 
 repete ab 1 ad 3
     dic Pars
+```
+
+## Input
+
+`accipe` ("receive!") reads one line from standard input and returns it as
+`textus`:
+
+```text
+dic "Quod nomen tibi est?"
+Nomen textus sit accipe
+dic Nomen
+```
+
+The line ending is removed, while all other characters are preserved. An empty
+line returns an empty text; end of input returns `nihil`. Input is never parsed
+automatically as a number or truth value. As with other functions, `Accipe` is
+the function reference and may be stored or passed as a value:
+
+```text
+Lector functio sit Accipe
 ```
 
 ## Data declarations
@@ -300,6 +322,18 @@ Arguments follow the function name directly in a simple outer call:
 additio 20 22
 ```
 
+A lowercase function name invokes the function, including when it has no
+parameters. Its capitalized partner is the function value:
+
+```text
+Valor sit responsum
+Referentia functio sit Responsum
+```
+
+The first line invokes `responsum` and stores its result. The second stores a
+reference to the function. This rule also applies to built-in functions:
+`dic` writes one value and returns `nihil`, while `Dic` is its function value.
+
 `cum` explicitly binds following arguments to a nested function. It is optional
 for the outer call but required when the nested grouping would otherwise be
 ambiguous:
@@ -314,10 +348,10 @@ Without `cum`, all values belong to the outer function. Consequently,
 error. This same rule allows an uncalled function to be passed naturally:
 
 ```text
-applica additio 20
+applica Additio 20
 ```
 
-Here `additio` is the first argument of `applica`; it is not invoked. Multiple
+Here `Additio` is the first argument of `applica`; it is not invoked. Multiple
 marked nested calls are reduced from the inside out according to their arity.
 Ordinary parentheses remain available for grouping complex expressions.
 
@@ -355,7 +389,7 @@ invocation. When nested, its invocation is written with a bare `cum`, such as
 
 Functions are ordinary values of type `functio`. They can be assigned to data,
 stored in collections, passed as parameters, returned with `redde`, and invoked
-through a data reference:
+through a data reference. This includes the built-in function `Dic`:
 
 ```text
 incrementum X numerus accipit et numerum reddit
@@ -364,11 +398,15 @@ incrementum X numerus accipit et numerum reddit
 applica Operatio functio et X numerus accipit et numerum reddit
     Operatio X
 
-Operatio functio sit incrementum
-Operationes sint incrementum
+Operatio functio sit Incrementum
+Operationes sint Incrementum
+Emissiones sint Dic
 
 dic Operatio cum 41
-dic applica cum incrementum 41
+dic applica cum Incrementum 41
+
+repete per Emissiones
+    Pars "Salve"
 ```
 
 `functionem reddit` declares a function result. Returned named functions retain
@@ -418,6 +456,13 @@ Pass the LatinaMachina source file to the interpreter:
 latinamachina examples/arithmetic.latina
 ```
 
+When a source file is supplied, `accipe` reads from standard input. Input can
+therefore be entered interactively or piped into the program:
+
+```powershell
+"Marcus" | latinamachina programm.latina
+```
+
 When running through Cargo, place the path after `--`:
 
 ```console
@@ -425,7 +470,8 @@ cargo run --quiet -- examples/arithmetic.latina
 ```
 
 Without a file argument, the interpreter continues to read the program from
-standard input. On Linux, macOS, or Git Bash:
+standard input. In this mode that stream is consumed as source code, so a later
+`accipe` reaches end of input and returns `nihil`. On Linux, macOS, or Git Bash:
 
 ```console
 cargo run --quiet < examples/programm.latina
